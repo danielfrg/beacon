@@ -1,0 +1,10 @@
+namespace beacon.services
+
+/// Where the built frontend is.
+pub service WebFiles {
+    fn dir() -> str
+}
+
+pub layer WebFiles.In(path: str): WebFiles {
+    fn dir() -> str { path.clone() }
+}

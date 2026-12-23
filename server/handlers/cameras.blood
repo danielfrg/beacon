@@ -1,6 +1,21 @@
 namespace beacon.handlers.cameras
 
-/// Every camera.
-pub fn index() -> Vec<beacon.cameras.Camera> needs { beacon.services.Cameras } {
-    beacon.services.Cameras.list()
+/// The props of `web/src/pages/Cameras/Index.svelte`.
+@derive(std.Json)
+struct Index { cameras: Vec<beacon.cameras.Camera> }
+
+/// The props of `web/src/pages/Cameras/Show.svelte`.
+@derive(std.Json)
+struct Show { camera: beacon.cameras.Camera }
+
+/// The page with every camera.
+pub fn index(req: http.Request) -> http.Response needs { beacon.services.Cameras, beacon.inertia.Assets } {
+    beacon.inertia.render(req, "Cameras/Index", Index { cameras: beacon.services.Cameras.list() })
+}
+
+/// The page of one camera.
+pub fn show(req: http.Request, id: str) -> http.Response
+    needs { beacon.services.Cameras, beacon.inertia.Assets }
+    fails { std.NotFound } {
+    beacon.inertia.render(req, "Cameras/Show", Show { camera: beacon.services.Cameras.get(id)? })
 }

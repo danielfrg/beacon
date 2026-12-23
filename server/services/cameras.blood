@@ -3,14 +3,20 @@ namespace beacon.services
 /// The cameras Beacon watches.
 pub service Cameras {
     fn list() -> Vec<beacon.cameras.Camera>
+    fn get(id: str) -> beacon.cameras.Camera fails { std.NotFound }
 }
 
 /// Made-up cameras, until Beacon reads real ones from its configuration.
 pub layer Cameras.Example: Cameras {
-    fn list() -> Vec<beacon.cameras.Camera> {
-        [
-            beacon.cameras.Camera { id: "front_door", name: "Front door" },
-            beacon.cameras.Camera { id: "garden", name: "Garden" },
-        ]
+    fn list() -> Vec<beacon.cameras.Camera> { examples() }
+    fn get(id: str) -> beacon.cameras.Camera fails { std.NotFound } {
+        examples().find({ c => c.id == id }) ?? fail std.NotFound {}
     }
+}
+
+fn examples() -> Vec<beacon.cameras.Camera> {
+    [
+        beacon.cameras.Camera { id: "front_door", name: "Front door" },
+        beacon.cameras.Camera { id: "garden", name: "Garden" },
+    ]
 }

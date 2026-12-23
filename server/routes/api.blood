@@ -1,11 +1,9 @@
 namespace beacon.routes
 
-/// Every route. This is also the contract with the clients: what each one takes and returns.
+/// The JSON API, under `/api`, for the iOS app and other clients. This is also its contract: what
+/// each route takes and returns.
 @derive(http.Api)
 pub service Api {
-    @http.get(path: "/healthz")
-    fn health() -> str
-
-    @http.get(path: "/api/cameras")
+    @http.get(path: "/cameras")
     fn cameras() -> Vec<beacon.cameras.Camera>
 }

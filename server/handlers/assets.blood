@@ -1,0 +1,22 @@
+namespace beacon.handlers.assets
+
+/// A file of the built frontend. Its name changes with its contents, so browsers can keep it.
+pub fn show(file: str) -> http.Response needs { beacon.services.WebFiles, std.sys.Fs } fails { std.NotFound } {
+    // The files are all in one folder: a name that could lead out of it is refused.
+    if !is_plain_name(file) { fail std.NotFound {} }
+    let bytes = std.sys.Fs.read("${beacon.services.WebFiles.dir()}/assets/$file") ?? fail std.NotFound {}
+    http.Response.bytes(200, move bytes)
+        .with_content_type(std.mime.from_path(file) ?? "application/octet-stream")
+        .with_header("Cache-Control", "public, max-age=31536000, immutable")
+}
+
+/// Whether `name` has only letters, digits, `-`, `_` and `.`, and doesn't start with a `.`.
+fn is_plain_name(name: str) -> bool {
+    if name.is_empty() || name.starts_with(".") { return false }
+    for c in name.chars() {
+        let plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+            || c == '-' || c == '_' || c == '.'
+        if !plain { return false }
+    }
+    true
+}

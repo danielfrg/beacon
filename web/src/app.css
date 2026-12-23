@@ -1,0 +1,58 @@
+:root {
+  color-scheme: dark;
+
+  /* Night sea, and one lamp. The lamp marks what is chosen or focused, nothing else. */
+  --night: oklch(0.17 0.022 235);
+  --deep: oklch(0.215 0.026 235);
+  --swell: oklch(0.29 0.03 235);
+  --foam: oklch(0.95 0.01 210);
+  --mist: oklch(0.72 0.022 225);
+  --lamp: oklch(0.9 0.14 98);
+
+  --edge: clamp(1rem, 3vw, 2.25rem);
+  --radius: 6px;
+
+  font-family: "Archivo Variable", system-ui, sans-serif;
+  font-size: 1rem;
+  line-height: 1.45;
+  background: var(--night);
+  color: var(--foam);
+  -webkit-font-smoothing: antialiased;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body,
+h1,
+h2,
+p,
+ul {
+  margin: 0;
+  padding: 0;
+}
+
+ul {
+  list-style: none;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--lamp);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+}

@@ -7,3 +7,7 @@
 Config/Local.xcconfig
 
 .DS_Store
+
+# Web
+node_modules/
+/web/dist/

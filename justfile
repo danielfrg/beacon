@@ -1,22 +1,34 @@
-set working-directory := "server"
-
 default:
     @just --list
 
-# Start the dev server, restarting on changes (just dev 9000 for another port)
+# Install the web client's dependencies
+install:
+    cd web && pnpm install --frozen-lockfile
+
+# Server and web client, both updating on changes (just dev 9000 for another port)
 dev port="8080":
-    BEACON_PORT={{port}} watchexec --restart --exts blood -- blood run
+    #!/usr/bin/env bash
+    trap 'kill $(jobs -p) 2>/dev/null; wait' EXIT
+    trap 'exit 0' INT TERM
+    (cd web && exec node_modules/.bin/vite --clearScreen false --logLevel warn) &
+    cd server
+    BEACON_PORT={{port}} BEACON_VITE=http://localhost:5173 \
+        watchexec --restart --exts blood -- blood run &
+    # Stop both when one stops.
+    while [ "$(jobs -pr | wc -l)" -eq 2 ]; do sleep 0.5; done
 
-# Run the tests
+# Run the server's tests
 test:
-    blood test
+    cd server && blood test
 
-# Everything: tests, type check and lint
+# Everything: tests, type checks and lint
 check:
-    blood test
-    blood check
-    blood lint
+    cd server && blood test
+    cd server && blood check
+    cd server && blood lint
+    cd web && pnpm check
 
-# Build the server binary (server/beacon)
+# Build the web client (web/dist) and the server (server/beacon)
 build:
-    blood build -o beacon
+    cd web && pnpm build
+    cd server && blood build -o beacon

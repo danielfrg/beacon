@@ -1,0 +1,76 @@
+namespace beacon.inertia
+
+@derive(std.Json)
+struct Greeting { text: str }
+
+/// Answers every page with a greeting.
+layer Greeter(text: str): http.App needs { Assets } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { b.add(.Get, "/hello", 0)? }
+    fn handle(mut req: http.Request) -> http.Response {
+        render(req, "Hello", Greeting { text: text.clone() })
+    }
+}
+
+fn frontend() -> Frontend { Frontend { tags: "<script src=\"/app.js\"></script>", version: "v1" } }
+
+fn body(res: http.Response) -> str {
+    match res.body {
+        .Text(text) => text.clone(),
+        _ => "",
+    }
+}
+
+test "the first visit is a document with the page and the frontend" {
+    provide { Greeter("hi"), Assets.Of(frontend()) } {
+        let res = http.call(.Get, "/hello")
+        assert res.status == 200
+        assert res.content_type.starts_with("text/html")
+        assert res.header("Vary") == .Some("X-Inertia")
+        assert body(res).contains("<script src=\"/app.js\"></script>")
+        assert body(res).contains(r#"{"component":"Hello","props":{"text":"hi"},"url":"/hello","version":"v1"}"#)
+    }
+}
+
+test "an Inertia visit gets only the page, as JSON" {
+    provide { Greeter("hi"), Assets.Of(frontend()) } {
+        let res = http.call(.Get, "/hello?day=1", "X-Inertia: true\r\nX-Inertia-Version: v1\r\n")
+        assert res.status == 200
+        assert res.content_type == "application/json"
+        assert res.header("X-Inertia") == .Some("true")
+        assert res.header("Vary") == .Some("X-Inertia")
+        assert body(res) == r#"{"component":"Hello","props":{"text":"hi"},"url":"/hello?day=1","version":"v1"}"#
+    }
+}
+
+test "a browser with an older frontend is told to load the page in full" {
+    provide { Greeter("hi"), Assets.Of(frontend()) } {
+        let res = http.call(.Get, "/hello?day=1", "X-Inertia: true\r\nX-Inertia-Version: v0\r\n")
+        assert res.status == 409
+        assert res.header("X-Inertia-Location") == .Some("/hello?day=1")
+    }
+}
+
+test "props can't close the script element they are in" {
+    provide { Greeter("</script><script>alert(1)</script>"), Assets.Of(frontend()) } {
+        let html = body(http.call(.Get, "/hello"))
+        assert !html.contains("alert(1)</script>")
+        assert html.contains("\\u003c/script>")
+    }
+}
+
+test "the built frontend is read from Vite's manifest" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("dist/.vite")?
+        std.sys.write_text("dist/.vite/manifest.json", """
+        {"src/app.ts": {"file": "assets/app-1.js", "isEntry": true, "css": ["assets/app-2.css"]}}
+        """)?
+        let built = built("dist")?
+        assert built.tags.contains("src=\"/assets/app-1.js\"")
+        assert built.tags.contains("href=\"/assets/app-2.css\"")
+        assert built.version == "assets/app-1.js,assets/app-2.css"
+    }
+}
+
+test "a missing build is reported" {
+    provide { std.sys.MemFs } { assert (try built("dist")).is_err() }
+}

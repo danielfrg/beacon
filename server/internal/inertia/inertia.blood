@@ -1,0 +1,65 @@
+/// The server side of Inertia (https://inertiajs.com/docs/v3/core-concepts/the-protocol).
+///
+/// A page is the name of a Svelte component and its props. The first visit gets an HTML document
+/// with the page inside. After that Inertia asks for the next page with an `X-Inertia` header, and
+/// gets only the JSON.
+namespace beacon.inertia
+
+/// What the browser needs to show a page.
+@derive(std.Json)
+struct Page<P> {
+    /// The component, `Cameras/Index` for `web/src/pages/Cameras/Index.svelte`.
+    component: str,
+    props: P,
+    url: str,
+    version: str,
+}
+
+/// Answers `req` with the page `component`, given `props`.
+pub fn render<P: std.Json>(req: http.Request, component: str, move props: P) -> http.Response needs { Assets } {
+    let assets = Assets.current()
+    let url = page_url(req)
+    let visit = req.header("X-Inertia") is .Some(_)
+
+    // The browser runs an older frontend: have it load the page in full, to get the new one.
+    if visit && req.header("X-Inertia-Version") != .Some(assets.version.clone()) {
+        return http.Response.empty(409).with_header("X-Inertia-Location", url)
+    }
+
+    let page = Page { component: component.clone(), props: move props, url, version: assets.version.clone() }
+    let res = if visit {
+        http.Response.json(200, page).with_header("X-Inertia", "true")
+    } else {
+        http.Response.html(200, document(std.json.encode(page), assets.tags))
+    }
+    // The same URL has two answers, so a cache must tell them apart.
+    res.with_header("Vary", "X-Inertia")
+}
+
+/// The path and query of `req`.
+fn page_url(req: http.Request) -> str {
+    let path = req.path().to_str() ?? "/"
+    let query = req.query().to_str() ?? ""
+    if query.is_empty() { path } else { "$path?$query" }
+}
+
+/// The HTML document around a page.
+fn document(page: str, tags: str) -> http.SafeHtml {
+    // Without a `<`, nothing in the props can close the script element.
+    let safe = page.replace("<", "\\u003c")
+    http.SafeHtml.raw_trusted("""
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beacon</title>
+$tags
+</head>
+<body>
+<script data-page="app" type="application/json">$safe</script>
+<div id="app"></div>
+</body>
+</html>
+""")
+}

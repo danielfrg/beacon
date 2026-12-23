@@ -1,0 +1,58 @@
+namespace beacon.inertia
+
+/// The frontend a page loads.
+pub struct Frontend {
+    /// The HTML that loads it.
+    tags: str,
+    /// Changes when the frontend does.
+    version: str,
+}
+
+/// Which frontend the pages load.
+pub service Assets {
+    fn current() -> Frontend
+}
+
+pub layer Assets.Of(frontend: Frontend): Assets {
+    fn current() -> Frontend { frontend.clone() }
+}
+
+/// There is no usable build of the frontend in `dir`.
+@derive(Eq, Show)
+pub struct NotBuilt { message: str }
+
+const ENTRY: str = "src/app.ts"
+
+/// The frontend from Vite's dev server at `url`, which updates the browser on every edit.
+pub fn dev(url: str) -> Frontend {
+    Frontend {
+        tags: """
+<script type="module" src="$url/@vite/client"></script>
+<script type="module" src="$url/$ENTRY"></script>
+""",
+        version: "dev",
+    }
+}
+
+/// A file in the manifest Vite writes when it builds.
+@derive(std.Json)
+struct Built {
+    file: str,
+    @std.Json(default: true) css: Vec<str>,
+}
+
+/// The frontend `vite build` wrote to `dir`, read from its manifest.
+pub fn built(dir: str) -> Frontend needs { std.sys.Fs } fails { NotBuilt } {
+    let entry = try {
+        std.json.decode<Map<str, Built>>(std.sys.Fs.read_text("$dir/.vite/manifest.json")?)?.get(ENTRY)?
+    } catch { _ => fail NotBuilt { message: "no web client in $dir: run `just build`" } }
+
+    // The file names have a hash of their contents, so together they are the version.
+    let tags = "<script type=\"module\" src=\"/${entry.file}\"></script>"
+    let version = entry.file.clone()
+    for sheet in entry.css {
+        tags.push("\n<link rel=\"stylesheet\" href=\"/$sheet\">")
+        version.push(",$sheet")
+    }
+    Frontend { tags, version }
+}

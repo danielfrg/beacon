@@ -19,12 +19,28 @@ Laravel-like. In `server/`:
 - `internal/`: code that knows nothing about HTTP
 - `tests/`: tests that go through the routes
 
+There are two sets of routes over the same services:
+
+- `routes/web.blood`: pages for the browser, rendered with Inertia (`internal/inertia/`). A handler
+  names a Svelte component in `web/src/pages/` and gives it props.
+- `routes/api.blood`: the JSON API, for iOS and other clients. The web client doesn't use it.
+
+## Web client structure
+
+Svelte 5, Inertia and TypeScript. In `web/src/`:
+
+- `pages/`: one component per page, named by the handlers (`Cameras/Index`)
+- `components/`: what pages share
+- `lib/`: helpers, and `types.ts`, which mirrors the Blood structs the pages are given
+
+It has its own look: `@ui-sdk/svelte` for behavior and our own CSS, without the shared design system.
+The colors are in `app.css`. Read `web/node_modules/@ui-sdk/svelte/docs/llms.txt` before using ui-sdk.
+
 ## Blood
 
 - It is pre-alpha: don't guess syntax or library APIs. Run `blood guide`, `blood guide std`,
   `blood guide list` or `blood show NAME`.
-- After edits run `blood test`. Before finishing also run `blood check`, then `blood lint` (one at a
-  time). Lint advice about `http.*` and `tls.*` is about Blood's own packages.
+- After edits run `just test`, and `just check` before finishing. Run Blood commands one at a time. Lint advice about `http.*` and `tls.*` is about Blood's own packages.
 - Keep the package in `server/`: Blood refuses symlinks, so it can't share a folder with
   `node_modules`.
 

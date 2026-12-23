@@ -3,35 +3,85 @@ namespace beacon.tests
 
 /// One camera, so a test doesn't depend on the made-up ones.
 layer OneCamera: beacon.services.Cameras {
-    fn list() -> Vec<beacon.cameras.Camera> {
-        [beacon.cameras.Camera { id: "porch", name: "Porch" }]
+    fn list() -> Vec<beacon.cameras.Camera> { [porch()] }
+    fn get(id: str) -> beacon.cameras.Camera fails { std.NotFound } {
+        if id == "porch" { porch() } else { fail std.NotFound {} }
     }
 }
 
+fn porch() -> beacon.cameras.Camera { beacon.cameras.Camera { id: "porch", name: "Porch" } }
+
+layer TestFiles: beacon.services.WebFiles {
+    fn dir() -> str { "/web" }
+}
+
+layer TestAssets: beacon.inertia.Assets {
+    fn current() -> beacon.inertia.Frontend { beacon.inertia.Frontend { tags: "", version: "v1" } }
+}
+
+/// The app over that camera, with files in memory.
+bundle TestApp = {
+    beacon.routes.Web.App,
+    beacon.bootstrap.WebHandlers,
+    beacon.bootstrap.ApiHandlers,
+    OneCamera,
+    TestFiles,
+    TestAssets,
+    std.sys.MemFs,
+}
+
+const VISIT: str = "X-Inertia: true\r\nX-Inertia-Version: v1\r\n"
+
 test "the health check answers" {
-    provide { beacon.bootstrap.App } {
+    provide { TestApp } {
         let res = http.call(.Get, "/healthz")
         assert res.status == 200
         assert res.body == .Text("ok")
     }
 }
 
-test "cameras are listed as JSON" {
-    provide { beacon.routes.Api.App, beacon.bootstrap.Handlers, OneCamera } {
+test "the API lists the cameras as JSON" {
+    provide { TestApp } {
         let res = http.call(.Get, "/api/cameras")
         assert res.status == 200
         assert res.body == .Text(r#"[{"id":"porch","name":"Porch"}]"#)
     }
 }
 
-test "the app starts with the example cameras" {
-    provide { beacon.bootstrap.App } {
-        assert beacon.handlers.cameras.index().len() == 2
+test "the home page is given every camera" {
+    provide { TestApp } {
+        let res = http.call(.Get, "/", VISIT)
+        assert res.status == 200
+        assert res.body == .Text(r#"{"component":"Cameras/Index","props":{"cameras":[{"id":"porch","name":"Porch"}]},"url":"/","version":"v1"}"#)
+    }
+}
+
+test "a camera has its own page" {
+    provide { TestApp } {
+        let res = http.call(.Get, "/cameras/porch", VISIT)
+        assert res.status == 200
+        assert res.body == .Text(r#"{"component":"Cameras/Show","props":{"camera":{"id":"porch","name":"Porch"}},"url":"/cameras/porch","version":"v1"}"#)
+    }
+}
+
+test "a camera that doesn't exist is not found" {
+    provide { TestApp } { assert http.call(.Get, "/cameras/attic").status == 404 }
+}
+
+test "the frontend's files are served, and nothing outside their folder" {
+    provide { TestApp } {
+        std.sys.Fs.make_dir_all("/web/assets")?
+        std.sys.write_text("/web/assets/app-1.js", "hello()")?
+        std.sys.write_text("/web/secret.txt", "secret")?
+        let res = http.call(.Get, "/assets/app-1.js")
+        assert res.status == 200
+        assert res.content_type.starts_with("text/javascript")
+        assert http.call(.Get, "/assets/app-2.js").status == 404
+        assert http.call(.Get, "/assets/../secret.txt").status != 200
+        assert http.call(.Get, "/assets/%2e%2e/secret.txt").status != 200
     }
 }
 
 test "an unknown page is not found" {
-    provide { beacon.bootstrap.App } {
-        assert http.call(.Get, "/missing").status == 404
-    }
+    provide { TestApp } { assert http.call(.Get, "/missing").status == 404 }
 }

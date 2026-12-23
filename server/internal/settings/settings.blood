@@ -3,10 +3,13 @@ namespace beacon.settings
 const DEFAULT_PORT: u16 = 8080
 
 /// What can be set from outside, with environment variables.
-@derive(Copy)
 pub struct Settings {
     /// `BEACON_PORT`
     port: u16,
+    /// `BEACON_WEB`: the folder with the built frontend.
+    web: str,
+    /// `BEACON_VITE`: the address of Vite's dev server, to use it instead of the built frontend.
+    vite: Option<str>,
 }
 
 /// A variable is set to something Beacon can't use.
@@ -14,8 +17,16 @@ pub struct Settings {
 pub struct Invalid { name: str, value: str }
 
 pub fn load() -> Settings needs { std.sys.Env } fails { Invalid } {
-    let .Some(text) = std.sys.Env.var("BEACON_PORT") else { return Settings { port: DEFAULT_PORT } }
+    Settings {
+        port: load_port()?,
+        web: std.sys.Env.var("BEACON_WEB") ?? "../web/dist",
+        vite: std.sys.Env.var("BEACON_VITE"),
+    }
+}
+
+fn load_port() -> u16 needs { std.sys.Env } fails { Invalid } {
+    let .Some(text) = std.sys.Env.var("BEACON_PORT") else { return DEFAULT_PORT }
     let port = std.num.parse_u64(text) ?? 0
     if port == 0 || port > 65535 { fail Invalid { name: "BEACON_PORT", value: text } }
-    Settings { port: port.to_u16() }
+    port.to_u16()
 }

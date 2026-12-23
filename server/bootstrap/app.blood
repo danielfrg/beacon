@@ -1,22 +1,42 @@
 namespace beacon.bootstrap
 
 /// The app: the routes, the handlers that answer them and the services the handlers use.
-pub bundle App = { beacon.routes.Api.App, Handlers, beacon.services.Cameras.Example }
+/// Which frontend the pages load comes from the settings, so `serve` adds it.
+pub bundle App = { beacon.routes.Web.App, WebHandlers, ApiHandlers, beacon.services.Cameras.Example }
 
-/// Sends each route to its handler.
-pub layer Handlers: beacon.routes.Api needs { beacon.services.Cameras } {
+/// Sends each web route to its handler.
+pub layer WebHandlers: beacon.routes.Web
+    needs { beacon.routes.Api, beacon.services.Cameras, beacon.services.WebFiles, beacon.inertia.Assets, std.sys.Fs } {
+    fn cameras(req: http.Request) -> http.Response { beacon.handlers.cameras.index(req) }
+    fn camera(id: str, req: http.Request) -> http.Response fails { std.NotFound } {
+        beacon.handlers.cameras.show(req, id)?
+    }
+    fn asset(file: str) -> http.Response fails { std.NotFound } { beacon.handlers.assets.show(file)? }
     fn health() -> str { beacon.handlers.health.show() }
-    fn cameras() -> Vec<beacon.cameras.Camera> { beacon.handlers.cameras.index() }
+    fn api(mut r: http.At<beacon.routes.Api.Routes>) -> http.Response { beacon.routes.Api.handle(mut r) }
+}
+
+/// Sends each API route to its handler.
+pub layer ApiHandlers: beacon.routes.Api needs { beacon.services.Cameras } {
+    fn cameras() -> Vec<beacon.cameras.Camera> { beacon.handlers.api.cameras.index() }
+}
+
+/// The frontend the pages load: Vite's dev server when `BEACON_VITE` is set, the built one if not.
+pub fn frontend(settings: beacon.settings.Settings) -> beacon.inertia.Frontend
+    needs { std.sys.Fs }
+    fails { beacon.inertia.NotBuilt } {
+    if settings.vite is .Some(url) { return beacon.inertia.dev(url) }
+    beacon.inertia.built(settings.web)?
 }
 
 /// Serves the app on this machine only, until Ctrl-C.
-pub fn serve(settings: beacon.settings.Settings)
+pub fn serve(port: u16)
     needs { http.App, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio }
     fails { std.sys.IoError, http.RouteConflict } {
-    let listener = http.listen(settings.port)?
+    let listener = http.listen(port)?
     defer { std.sys.Net.close(move listener) ?? () }
     let signals = std.sys.Signals.open([.Int, .Term])?
     defer signals.close() ?? ()
-    std.sys.Stdio.eprintln("Beacon is listening on http://localhost:${settings.port}")
+    std.sys.Stdio.eprintln("Beacon is listening on http://localhost:$port")
     http.serve_on_signals(listener, signals, http.ServeOptions {}, { _ => .Continue })?
 }

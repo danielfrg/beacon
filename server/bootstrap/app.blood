@@ -1,8 +1,8 @@
 namespace beacon.bootstrap
 
 /// The app: the routes, the handlers that answer them and the services the handlers use.
-/// Which frontend the pages load comes from the settings, so `serve` adds it.
-pub bundle App = { beacon.routes.Web.App, WebHandlers, ApiHandlers, beacon.services.Cameras.Example }
+/// `main` adds what depends on the settings: the cameras and the frontend.
+pub bundle App = { beacon.routes.Web.App, WebHandlers, ApiHandlers, beacon.services.Pictures.InMemory }
 
 /// Sends each web route to its handler.
 pub layer WebHandlers: beacon.routes.Web
@@ -17,8 +17,9 @@ pub layer WebHandlers: beacon.routes.Web
 }
 
 /// Sends each API route to its handler.
-pub layer ApiHandlers: beacon.routes.Api needs { beacon.services.Cameras } {
+pub layer ApiHandlers: beacon.routes.Api needs { beacon.services.Cameras, beacon.services.Pictures } {
     fn cameras() -> Vec<beacon.cameras.Camera> { beacon.handlers.api.cameras.index() }
+    fn picture(id: str) -> http.Response fails { std.NotFound } { beacon.handlers.api.cameras.picture(id)? }
 }
 
 /// The frontend the pages load: Vite's dev server when `BEACON_VITE` is set, the built one if not.
@@ -27,6 +28,25 @@ pub fn frontend(settings: beacon.settings.Settings) -> beacon.inertia.Frontend
     fails { beacon.inertia.NotBuilt } {
     if settings.vite is .Some(url) { return beacon.inertia.dev(url) }
     beacon.inertia.built(settings.web)?
+}
+
+/// Runs the whole app: watches the cameras in the background and serves until Ctrl-C.
+pub fn run(settings: beacon.settings.Settings)
+    needs {
+        http.App, beacon.services.Pictures, std.tasks.Tasks,
+        std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio, std.sys.Process,
+    }
+    fails { std.sys.IoError, http.RouteConflict } {
+    scope {
+        // Stops the workers, and with them ffmpeg, once the server is done.
+        defer std.tasks.scope_token().cancel()
+        let workers = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        for i in 0..settings.cameras.len() {
+            workers.push_linear(fork { beacon.workers.pictures.watch(settings.cameras[i]) })
+        }
+        defer workers.drain_with({ move w => std.tasks.Task.cancel(move w) })
+        serve(settings.port)?
+    }
 }
 
 /// Serves the app on this machine only, until Ctrl-C.

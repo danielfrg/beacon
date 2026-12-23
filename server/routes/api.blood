@@ -6,4 +6,8 @@ namespace beacon.routes
 pub service Api {
     @http.get(path: "/cameras")
     fn cameras() -> Vec<beacon.cameras.Camera>
+
+    /// A JPEG, or 404 while the camera isn't sending pictures.
+    @http.get(path: "/cameras/{id}/picture")
+    fn picture(id: str) -> http.Response fails { std.NotFound }
 }

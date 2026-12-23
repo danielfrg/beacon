@@ -8,3 +8,10 @@ pub struct Camera {
     /// What people call it.
     name: str,
 }
+
+/// A camera and where its video comes from. The address has the camera's password, so it is kept
+/// apart from what clients see.
+pub struct Source {
+    camera: Camera,
+    url: str,
+}

@@ -5,6 +5,7 @@ Package {
     entry: "beacon.main"
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "toml", source: .Blood }
     ]
     // What the http package's own dependencies may use.
     grants: [

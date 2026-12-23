@@ -1,0 +1,11 @@
+namespace beacon.ffmpeg
+
+test "pictures are taken one at a time, once they are whole" {
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_bytes(b"\xff\xd8one\xff\xd9\xff\xd8tw")
+    assert next_picture(mut bytes) == .Some(std.slice.to_vec(b"\xff\xd8one\xff\xd9"))
+    assert next_picture(mut bytes) == .None
+    bytes.push_bytes(b"o\xff\xd9")
+    assert next_picture(mut bytes) == .Some(std.slice.to_vec(b"\xff\xd8two\xff\xd9"))
+    assert bytes.is_empty()
+}

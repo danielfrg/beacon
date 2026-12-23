@@ -1,16 +1,51 @@
 namespace beacon.settings
 
-test "the port is 8080 unless it is set" {
-    provide { std.sys.Env.Empty } { assert load()?.port == 8080 }
-    provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("BEACON_PORT", "9000")])?) } {
-        assert load()?.port == 9000
+/// Loads settings from the variables and the configuration file given.
+fn load_from(vars: [(str, str)], config: str) -> Result<Settings, Invalid> needs { std.test.Asserts } {
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from(vars) ?? std.sys.EnvMap.empty()), std.sys.MemFs } {
+        assert (try std.sys.write_text("beacon.toml", config)).is_ok()
+        try load()
     }
+}
+
+const FILE: (str, str) = ("BEACON_CONFIG", "beacon.toml")
+
+const PORCH: str = """
+[[cameras]]
+id = "porch"
+name = "Porch"
+url = "rtsp://{CAM_USER}:{CAM_PASSWORD}@192.0.2.10/stream"
+"""
+
+test "the port is 8080 unless it is set" {
+    assert load_from([FILE], "")?.port == 8080
+    assert load_from([FILE, ("BEACON_PORT", "9000")], "")?.port == 9000
 }
 
 test "a port that can't be used is refused" {
     for bad in ["", "web", "0", "65536"] {
-        provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("BEACON_PORT", bad.clone())])?) } {
-            assert (try load()).is_err()
-        }
+        assert load_from([FILE, ("BEACON_PORT", bad.clone())], "").is_err()
     }
+}
+
+test "cameras are read, with passwords from the environment, escaped" {
+    let settings = load_from([FILE, ("CAM_USER", "me"), ("CAM_PASSWORD", "p@ss/word")], PORCH)?
+    assert settings.cameras.len() == 1
+    assert settings.cameras[0].camera == beacon.cameras.Camera { id: "porch", name: "Porch" }
+    assert settings.cameras[0].url == "rtsp://me:p%40ss%2Fword@192.0.2.10/stream"
+}
+
+test "a missing password names its variable" {
+    let .Err(Invalid { message }) = load_from([FILE, ("CAM_USER", "me")], PORCH) else { assert false; return }
+    assert message.contains("CAM_PASSWORD")
+}
+
+test "a configuration that can't be used is refused" {
+    let camera = "[[cameras]]\nid = \"a\"\nurl = \"rtsp://192.0.2.10/\"\n"
+    assert load_from([FILE], camera).is_ok()
+    assert load_from([FILE], "$camera$camera").is_err()
+    assert load_from([FILE], "[[cameras]]\nid = \"../a\"\nurl = \"rtsp://192.0.2.10/\"").is_err()
+    assert load_from([FILE], "[[cameras]]\nid = \"a\"\nurl = \"file:///etc/passwd\"").is_err()
+    assert load_from([FILE], "[[cameras").is_err()
+    assert load_from([("BEACON_CONFIG", "missing.toml")], "").is_err()
 }

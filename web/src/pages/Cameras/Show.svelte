@@ -17,7 +17,7 @@
     <Link class="back" href="/">All cameras</Link>
   {/snippet}
 
-  <div class="picture"><View /></div>
+  <div class="picture"><View {camera} /></div>
 </Layout>
 
 <style>

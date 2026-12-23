@@ -11,3 +11,8 @@ Config/Local.xcconfig
 # Web
 node_modules/
 /web/dist/
+
+# Local settings and camera passwords
+.env
+/beacon.toml
+/data/

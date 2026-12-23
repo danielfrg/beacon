@@ -1,0 +1,68 @@
+/// Runs `ffmpeg`, which must be installed, to read the cameras' video.
+namespace beacon.ffmpeg
+
+/// `ffmpeg` ended, or stopped sending pictures.
+@derive(Eq, Show)
+pub struct Stopped { reason: str }
+
+/// How long a camera can be silent before it counts as gone.
+const SILENCE: u64 = 15_000_000_000
+/// No picture is this large: something other than pictures is coming in.
+const MAX_PICTURE: u64 = 16_777_216
+
+/// Gives `on_picture` a JPEG for every keyframe of the video at `url`, about one a second for most
+/// cameras. Runs until the video stops or the task is cancelled, and `ffmpeg` never outlives it.
+pub fn pictures(url: str, on_picture: |move Vec<u8>| -> ()) needs { std.sys.Process } fails { Stopped } {
+    let options = std.sys.SpawnOptions { stdin: .Null, ..std.sys.SpawnOptions.piped() }
+    let ffmpeg = std.sys.spawn_io(command(url), options) catch {
+        e => fail Stopped { reason: "ffmpeg didn't start: ${e.kind}" }
+    }
+    let output = std.bytes.Bytes.new()
+    let errors = std.bytes.Bytes.new()
+
+    let reason = loop {
+        let read = try ffmpeg.read_stdout_within(mut output, SILENCE)
+        // Read what ffmpeg complains about, or it would stop once that pipe is full.
+        if errors.len() > 4096 { errors.clear() }
+        let _ = ffmpeg.read_stderr_within(mut errors, 0) ?? 0
+        match read {
+            .Ok(0) => break "the video ended",
+            .Ok(_) => {},
+            .Err(e) => break "no picture: ${e.kind}",
+        }
+        while next_picture(mut output) is .Some(picture) { on_picture(move picture) }
+        if output.len() > MAX_PICTURE { break "a picture was too large" }
+    }
+    std.sys.IoChild.abort(move ffmpeg)
+
+    // ffmpeg repeats the address in its errors, and the address has the camera's password.
+    let said = (errors.to_str() ?? "").replace(url, "the camera")
+    fail Stopped { reason: if said.is_empty() { reason } else { "$reason (${said.trim()})" } }
+}
+
+fn command(url: str) -> std.sys.Command {
+    let cmd = std.sys.command("ffmpeg")
+    cmd.args = [
+        "-nostdin", "-v", "error",
+        // Over TCP, so no part of a picture gets lost.
+        "-rtsp_transport", "tcp",
+        // Decoding only keyframes takes a fraction of the work.
+        "-skip_frame", "nokey",
+        "-i", url.clone(),
+        "-an", "-vf", "scale=1280:-2:out_range=full", "-fps_mode", "passthrough",
+        "-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe", "pipe:1",
+    ]
+    cmd
+}
+
+/// Takes the first whole JPEG out of `bytes`, if there is one.
+fn next_picture(mut bytes: std.bytes.Bytes) -> Option<Vec<u8>> {
+    // A JPEG ends with FF D9, which can't appear earlier in one.
+    let end = std.bytes.find(bytes, 0, bytes.len(), b"\xff\xd9")
+    if end == bytes.len() { return .None }
+    let picture = std.slice.to_vec(bytes.view_range(0, end + 2))
+    let rest = std.slice.to_vec(bytes.view_range(end + 2, bytes.len()))
+    bytes.clear()
+    bytes.push_bytes(rest)
+    .Some(picture)
+}

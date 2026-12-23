@@ -1,0 +1,14 @@
+# The cameras Beacon watches. Copy this file to beacon.toml.
+#
+# {NAME} in a url is replaced with the environment variable NAME, so passwords can stay out of this
+# file. `just dev` reads variables from a .env file.
+
+[[cameras]]
+id = "front_door"      # letters, digits, - and _: names the camera in URLs
+name = "Front door"
+url = "rtsp://{BEACON_CAMERA_USER}:{BEACON_CAMERA_PASSWORD}@192.0.2.10:554/stream"
+
+[[cameras]]
+id = "garden"
+name = "Garden"
+url = "rtsp://{BEACON_CAMERA_USER}:{BEACON_CAMERA_PASSWORD}@192.0.2.11:554/stream"

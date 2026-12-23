@@ -2,7 +2,7 @@ namespace beacon.settings
 
 const DEFAULT_PORT: u16 = 8080
 
-/// What can be set from outside, with environment variables.
+/// What can be set from outside.
 pub struct Settings {
     /// `BEACON_PORT`
     port: u16,
@@ -10,23 +10,29 @@ pub struct Settings {
     web: str,
     /// `BEACON_VITE`: the address of Vite's dev server, to use it instead of the built frontend.
     vite: Option<str>,
+    /// From the file `BEACON_CONFIG`, see `beacon.example.toml`.
+    cameras: Vec<beacon.cameras.Source>,
 }
 
-/// A variable is set to something Beacon can't use.
+/// Something is set to a value Beacon can't use.
 @derive(Eq, Show)
-pub struct Invalid { name: str, value: str }
+pub struct Invalid { message: str }
 
-pub fn load() -> Settings needs { std.sys.Env } fails { Invalid } {
+pub fn load() -> Settings needs { std.sys.Env, std.sys.Fs } fails { Invalid } {
+    let config = std.sys.Env.var("BEACON_CONFIG") ?? "../beacon.toml"
+    let text = std.sys.Fs.read_text(config)
+        ?? fail Invalid { message: "can't read $config: copy beacon.example.toml to start one" }
     Settings {
         port: load_port()?,
         web: std.sys.Env.var("BEACON_WEB") ?? "../web/dist",
         vite: std.sys.Env.var("BEACON_VITE"),
+        cameras: parse_cameras(text)?,
     }
 }
 
 fn load_port() -> u16 needs { std.sys.Env } fails { Invalid } {
     let .Some(text) = std.sys.Env.var("BEACON_PORT") else { return DEFAULT_PORT }
     let port = std.num.parse_u64(text) ?? 0
-    if port == 0 || port > 65535 { fail Invalid { name: "BEACON_PORT", value: text } }
+    if port == 0 || port > 65535 { fail Invalid { message: "BEACON_PORT is not a port: $text" } }
     port.to_u16()
 }

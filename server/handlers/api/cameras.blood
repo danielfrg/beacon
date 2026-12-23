@@ -4,3 +4,10 @@ namespace beacon.handlers.api.cameras
 pub fn index() -> Vec<beacon.cameras.Camera> needs { beacon.services.Cameras } {
     beacon.services.Cameras.list()
 }
+
+/// The newest picture of a camera, as a JPEG.
+pub fn picture(id: str) -> http.Response needs { beacon.services.Pictures } fails { std.NotFound } {
+    http.Response.bytes(200, beacon.services.Pictures.latest(id)?)
+        .with_content_type("image/jpeg")
+        .with_header("Cache-Control", "no-store")
+}

@@ -25,6 +25,7 @@ bundle TestApp = {
     beacon.bootstrap.WebHandlers,
     beacon.bootstrap.ApiHandlers,
     OneCamera,
+    beacon.services.Pictures.InMemory,
     TestFiles,
     TestAssets,
     std.sys.MemFs,
@@ -45,6 +46,21 @@ test "the API lists the cameras as JSON" {
         let res = http.call(.Get, "/api/cameras")
         assert res.status == 200
         assert res.body == .Text(r#"[{"id":"porch","name":"Porch"}]"#)
+    }
+}
+
+test "a camera's newest picture is a JPEG no cache keeps" {
+    provide { TestApp } {
+        assert http.call(.Get, "/api/cameras/porch/picture").status == 404
+        beacon.services.Pictures.put("porch", [1, 2])
+        beacon.services.Pictures.put("porch", [3, 4])
+        let res = http.call(.Get, "/api/cameras/porch/picture")
+        assert res.status == 200
+        assert res.content_type == "image/jpeg"
+        assert res.header("Cache-Control") == .Some("no-store")
+        assert res.body == .Bytes([3, 4])
+        beacon.services.Pictures.remove("porch")
+        assert http.call(.Get, "/api/cameras/porch/picture").status == 404
     }
 }
 

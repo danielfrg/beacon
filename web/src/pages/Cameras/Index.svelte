@@ -26,7 +26,7 @@
       {#each cameras as camera (camera.id)}
         <li>
           <Link href={`/cameras/${encodeURIComponent(camera.id)}`}>
-            <div class="picture"><View /></div>
+            <div class="picture"><View {camera} /></div>
             <h2>{camera.name}</h2>
           </Link>
         </li>

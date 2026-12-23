@@ -1,0 +1,43 @@
+namespace beacon.settings
+
+/// Reads the `[[cameras]]` of a configuration file.
+fn parse_cameras(text: str) -> Vec<beacon.cameras.Source> needs { std.sys.Env } fails { Invalid } {
+    let doc = toml.parse(text) catch {
+        toml.Error { line, msg, .. } => fail Invalid { message: "the configuration, line $line: $msg" }
+    }
+    let sources: Vec<beacon.cameras.Source> = []
+    for entry in doc.get_array("cameras") ?? [] {
+        let id = entry.get_str("id") ?? ""
+        if !is_id(id) { fail Invalid { message: "a camera needs an id of letters, digits, - and _: \"$id\"" } }
+        for other in sources {
+            if other.camera.id == id { fail Invalid { message: "two cameras have the id $id" } }
+        }
+        let name = entry.get_str("name") ?? id.clone()
+        let url = entry.get_str("url") ?? ""
+        if !url.starts_with("rtsp://") { fail Invalid { message: "the camera $id needs an rtsp:// url" } }
+        sources.push(beacon.cameras.Source { camera: beacon.cameras.Camera { id, name }, url: fill_in(url)? })
+    }
+    sources
+}
+
+fn is_id(text: str) -> bool {
+    for c in text.chars() {
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_'
+        if !ok { return false }
+    }
+    !text.is_empty()
+}
+
+/// Replaces each `{NAME}` in `url` with that environment variable, escaped for a URL.
+fn fill_in(url: str) -> str needs { std.sys.Env } fails { Invalid } {
+    let parts = url.split("{")
+    let filled = parts[0].clone()
+    for part in parts[1..] {
+        let end = part.find("}") ?? fail Invalid { message: "a url has a { without a }" }
+        let name = part[0..end].clone()
+        let value = std.sys.Env.var(name) ?? fail Invalid { message: "$name is not set, and a camera's url needs it" }
+        std.url.encode_component(mut filled, value)
+        filled.push(part[end + 1..part.len()])
+    }
+    filled
+}

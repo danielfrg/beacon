@@ -3,7 +3,8 @@
 Beacon is a NVR server and app written in Blood.
 
 It is at the very beginning: the server reads pictures from the cameras in `beacon.toml`
-(see `beacon.example.toml`) with `ffmpeg`, about one a second, and the web client shows them. See [PLAN.md](PLAN.md) for what comes next.
+(see `beacon.example.toml`) with `ffmpeg`, about one a second, and
+passes their live video on while somebody watches. See [PLAN.md](PLAN.md) for what comes next.
 
 Designed to replace Frigate which souce can be found in `~/code/frigate`.
 
@@ -25,7 +26,13 @@ There are two sets of routes over the same services:
 - `routes/web.blood`: pages for the browser, rendered with Inertia (`internal/inertia/`). A handler
   names a Svelte component in `web/src/pages/` and gives it props.
 - `routes/api.blood`: the JSON API, for iOS and other clients. The web client only takes
-  the cameras' pictures from it.
+  the cameras' pictures and live video from it.
+- `routes/live.blood`: the one API route that streams, because `http.Api` can't.
+
+## Memory
+
+Low memory use is a goal. Everything kept in memory has a limit, no matter how long Beacon runs, how
+many people watch or what a camera sends. Measure `ffmpeg` too: it uses more than Beacon.
 
 ## Web client structure
 

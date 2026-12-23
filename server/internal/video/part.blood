@@ -1,0 +1,49 @@
+/// Live video, as a fragmented MP4: a header, and then every frame on its own.
+namespace beacon.video
+
+/// A piece of an MP4 that can be sent on its own.
+@derive(Eq, Show)
+pub enum Part {
+    /// What a player needs before any frame.
+    Header(Vec<u8>),
+    /// A complete picture: a player can start here.
+    Keyframe(Vec<u8>),
+    /// What changed since the frame before.
+    Frame(Vec<u8>),
+}
+
+/// Takes the first whole part out of `bytes`, if there is one.
+pub fn next_part(mut bytes: std.bytes.Bytes) -> Option<Part> {
+    // An MP4 is a list of boxes: a size, four letters that say what it is, and its contents. The
+    // header is `ftyp` and `moov`, a frame is `moof` (about the frame) and `mdat` (the frame).
+    let first = box_size(bytes, 0) ?? return .None
+    let end = first + (box_size(bytes, first) ?? return .None)
+    if bytes.len() < end { return .None }
+    let is_header = std.bytes.find(bytes, 4, 8, b"ftyp") == 4
+    let is_keyframe = starts_with_keyframe(bytes, first)
+    let part = std.slice.to_vec(bytes.view_range(0, end))
+    bytes.consume(end)
+    .Some(if is_header { .Header(part) } else if is_keyframe { .Keyframe(part) } else { .Frame(part) })
+}
+
+fn box_size(bytes: std.bytes.Bytes, at: u64) -> Option<u64> {
+    if bytes.len() < at + 8 { return .None }
+    .Some(u32_at(bytes, at).to_u64())
+}
+
+/// Whether the `moof` in the first `end` bytes is about a keyframe.
+fn starts_with_keyframe(bytes: std.bytes.Bytes, end: u64) -> bool {
+    // `trun`, flags, how many frames, where they are, and flags for the first frame when it isn't
+    // like the others.
+    let trun = std.bytes.find(bytes, 0, end, b"trun")
+    if trun + 20 > end { return false }
+    let has_first_flags = u32_at(bytes, trun + 4) & 0x4 != 0
+    let needs_others = u32_at(bytes, trun + 16) & 0x1_0000 != 0
+    has_first_flags && !needs_others
+}
+
+fn u32_at(bytes: std.bytes.Bytes, at: u64) -> u32 {
+    let value = 0u32
+    for i in 0..4 { value = (value << 8) | bytes.byte(at + i).to_u32() }
+    value
+}

@@ -1,0 +1,24 @@
+namespace beacon.routes
+
+/// Tells the live route from the ones of `Web`, which are numbered from zero.
+const LIVE: u32 = 1_000_000
+
+/// Every route of `Web`, and the one that answers with a stream instead of a whole response:
+/// `GET /api/cameras/{id}/live`, a camera's video as an MP4 that doesn't end. When it does end, ask
+/// again.
+pub layer WithLive: http.Exchange needs { http.App, beacon.services.Cameras, beacon.services.Videos } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        http.App.routes(mut b)?
+        b.add(.Get, "/api/cameras/{id}/live", LIVE)?
+    }
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if req.route_id != LIVE { return .Reply(http.App.handle(mut req)) }
+        beacon.handlers.api.live.open(req.param(0) ?? "", meta.conn_id.raw())
+    }
+    fn pull(meta: http.RequestMeta, _flight: http.FlightId, mut out: std.bytes.Bytes) -> http.PullStep {
+        beacon.handlers.api.live.next(meta.conn_id.raw(), mut out)
+    }
+    fn on_close(meta: http.RequestMeta, _reason: http.StreamCloseReason) {
+        beacon.services.Videos.close(meta.conn_id.raw())
+    }
+}

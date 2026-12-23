@@ -1,0 +1,69 @@
+namespace beacon.services
+
+/// The cameras' live video, and who is watching.
+pub shareable service Videos {
+    /// Starts watching a camera, as `viewer`.
+    fn open(id: str, viewer: u64)
+    /// Adds what is new for `viewer` to `out`. Fails when it can't go on, and has to open again.
+    fn read(viewer: u64, mut out: std.bytes.Bytes) -> beacon.video.Read fails { std.NotFound }
+    fn close(viewer: u64)
+
+    fn is_watched(id: str) -> bool
+    fn add(id: str, part: beacon.video.Part)
+    /// Forgets the camera's video, and ends it for whoever is watching.
+    fn end(id: str)
+}
+
+struct Viewer {
+    camera: str,
+    at: beacon.video.Position,
+}
+
+struct Live {
+    broadcasts: Map<str, beacon.video.Broadcast>,
+    viewers: Map<u64, Viewer>,
+}
+
+pub layer Videos.InMemory: Videos {
+    let live: std.sync.Shared<std.sync.Mutex<Live>> =
+        std.sync.Shared.new_mutex<Live>(Live { broadcasts: Map.new(), viewers: Map.new() })
+
+    fn open(id: str, viewer: u64) {
+        std.sync.Shared.with_mutex(live, { mut l =>
+            l.viewers.insert(viewer, Viewer { camera: id.clone(), at: beacon.video.Position {} })
+        })
+    }
+    fn read(viewer: u64, mut out: std.bytes.Bytes) -> beacon.video.Read fails { std.NotFound } {
+        let read: Option<beacon.video.Read> = std.sync.Shared.with_mutex(live, { mut l => read_live(mut l, viewer, mut out) })
+        read ?? fail std.NotFound {}
+    }
+    fn close(viewer: u64) {
+        std.sync.Shared.with_mutex(live, { mut l => { let _ = l.viewers.remove(viewer) } })
+    }
+    fn is_watched(id: str) -> bool {
+        std.sync.Shared.with_mutex(live, { mut l => l.viewers.values_view().any({ v => v.camera == id }) })
+    }
+    fn add(id: str, part: beacon.video.Part) {
+        std.sync.Shared.with_mutex(live, { mut l =>
+            if !l.broadcasts.contains(id) { l.broadcasts.insert(id.clone(), beacon.video.Broadcast.new()) }
+            let _ = l.broadcasts.modify(id, { mut b => b.add(part) })
+        })
+    }
+    fn end(id: str) {
+        std.sync.Shared.with_mutex(live, { mut l =>
+            let _ = l.broadcasts.remove(id)
+            l.viewers.retain({ _, v => v.camera != id })
+        })
+    }
+}
+
+fn read_live(mut l: Live, viewer: u64, mut out: std.bytes.Bytes) -> Option<beacon.video.Read> {
+    let v = l.viewers.lookup(viewer) ?? return .None
+    let read = match l.broadcasts.get_view(v.camera) {
+        .Some(b) => b.read(mut v.at, mut out),
+        // The camera is still starting.
+        .None => beacon.video.Read.Nothing,
+    }
+    l.viewers.insert(viewer, v)
+    .Some(read)
+}

@@ -1,0 +1,97 @@
+namespace beacon.video
+
+/// The most video kept between two keyframes. Usually it is about a second, far below this.
+const MAX_GROUP: u64 = 16_777_216
+/// The most a viewer is given at once.
+const MAX_READ: u64 = 65_536
+
+/// The last moments of a camera's video, for any number of viewers.
+///
+/// Holds only the frames since the newest keyframe, where new viewers start, and the group before
+/// it, for viewers that are a bit behind. So its memory doesn't grow with time or with viewers.
+pub struct Broadcast {
+    header: std.bytes.Bytes,
+    previous: std.bytes.Bytes,
+    newest: std.bytes.Bytes,
+    /// Counts groups: the number of `newest`.
+    group: u64,
+}
+
+/// How far someone is in a broadcast.
+@derive(Copy)
+pub struct Position {
+    started: bool = false,
+    group: u64 = 0,
+    offset: u64 = 0,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Read {
+    /// There was something new.
+    Some,
+    /// Nothing new yet.
+    Nothing,
+    /// The viewer is so far behind that what comes next for it is gone.
+    TooLate,
+}
+
+pub fn Broadcast.new() -> Broadcast {
+    Broadcast {
+        header: std.bytes.Bytes.new(), previous: std.bytes.Bytes.new(), newest: std.bytes.Bytes.new(), group: 0,
+    }
+}
+
+pub fn Broadcast.add(mut b: Broadcast, part: Part) {
+    match part {
+        .Header(bytes) => {
+            b.header.clear()
+            b.header.push_bytes(bytes)
+        },
+        .Keyframe(bytes) => {
+            // The two groups take turns with the same memory.
+            std.mem.swap(mut b.previous, mut b.newest)
+            b.newest.clear()
+            b.newest.push_bytes(bytes)
+            b.group += 1
+        },
+        .Frame(bytes) => {
+            // Nobody can start without a keyframe.
+            if b.newest.is_empty() { return }
+            if b.newest.len() + bytes.len() > MAX_GROUP {
+                b.previous = std.bytes.Bytes.new()
+                b.newest = std.bytes.Bytes.new()
+                b.group += 2
+                return
+            }
+            b.newest.push_bytes(bytes)
+        },
+    }
+}
+
+/// Adds to `out` what comes after `at`, and moves `at` along.
+pub fn Broadcast.read(b: Broadcast, mut at: Position, mut out: std.bytes.Bytes) -> Read {
+    if !at.started {
+        if b.newest.is_empty() { return .Nothing }
+        out.push_bytes(b.header.view_of())
+        at = Position { started: true, group: b.group, offset: 0 }
+    }
+    if at.group + 1 < b.group { return .TooLate }
+    if at.group < b.group {
+        if at.offset < b.previous.len() {
+            at.offset = copy(b.previous, at.offset, mut out)
+            return .Some
+        }
+        at.group = b.group
+        at.offset = 0
+    }
+    if at.offset == b.newest.len() { return .Nothing }
+    at.offset = copy(b.newest, at.offset, mut out)
+    .Some
+}
+
+/// Copies from `from` on, and returns where it stopped.
+fn copy(bytes: std.bytes.Bytes, from: u64, mut out: std.bytes.Bytes) -> u64 {
+    let to = std.num.min(bytes.len(), from + MAX_READ)
+    out.push_bytes(bytes.view_range(from, to))
+    to
+}

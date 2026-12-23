@@ -1,0 +1,15 @@
+namespace beacon.ffmpeg
+
+/// Gives `on_part` the video at `url` as the parts of an MP4, one for each frame, as the camera
+/// encoded it. Ends when `on_part` returns false.
+pub fn video(url: str, on_part: |beacon.video.Part| -> bool) needs { std.sys.Process } fails { Stopped } {
+    let args = [
+        "-c:v", "copy", "-f", "mp4", "-flush_packets", "1",
+        "-movflags", "frag_every_frame+empty_moov+default_base_moof",
+    ]
+    run(url, [], args, { mut output =>
+        let more = true
+        while more && beacon.video.next_part(mut output) is .Some(part) { more = on_part(part) }
+        more
+    })?
+}

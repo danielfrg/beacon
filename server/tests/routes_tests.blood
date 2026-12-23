@@ -101,3 +101,33 @@ test "the frontend's files are served, and nothing outside their folder" {
 test "an unknown page is not found" {
     provide { TestApp } { assert http.call(.Get, "/missing").status == 404 }
 }
+
+test "live video goes to whoever watches, until it ends" {
+    provide { beacon.services.Videos.InMemory } {
+        let out = std.bytes.Bytes.new()
+        assert !beacon.services.Videos.is_watched("porch")
+        beacon.services.Videos.open("porch", 1)
+        assert beacon.services.Videos.is_watched("porch")
+        assert !beacon.services.Videos.is_watched("garden")
+        assert beacon.handlers.api.live.next(1, mut out) == .Wait
+
+        beacon.services.Videos.add("porch", .Header([72]))
+        beacon.services.Videos.add("porch", .Keyframe([65]))
+        assert beacon.handlers.api.live.next(1, mut out) == .More
+        assert out.to_str()? == "HA"
+        assert beacon.handlers.api.live.next(1, mut out) == .Wait
+
+        beacon.services.Videos.end("porch")
+        assert beacon.handlers.api.live.next(1, mut out) == .Done
+        assert !beacon.services.Videos.is_watched("porch")
+    }
+}
+
+test "the live route is next to the others" {
+    provide { TestApp, beacon.routes.WithLive, beacon.services.Videos.InMemory } {
+        let server = http.TestServer.new()?
+        assert server.get("/healthz").status == 200
+        assert server.get("/api/cameras").status == 200
+        assert server.get("/api/cameras/attic/live").status == 404
+    }
+}

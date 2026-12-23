@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Link } from "@inertiajs/svelte";
   import Layout from "../../components/Layout.svelte";
-  import View from "../../components/View.svelte";
+  import Live from "../../components/Live.svelte";
   import type { Camera } from "../../lib/types";
 
   let { camera }: { camera: Camera } = $props();
@@ -17,7 +17,7 @@
     <Link class="back" href="/">All cameras</Link>
   {/snippet}
 
-  <div class="picture"><View {camera} /></div>
+  <div class="picture"><Live {camera} /></div>
 </Layout>
 
 <style>

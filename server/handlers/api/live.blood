@@ -1,0 +1,21 @@
+namespace beacon.handlers.api.live
+
+/// Starts sending a camera's video to `viewer`.
+pub fn open(id: str, viewer: u64) -> http.Outcome needs { beacon.services.Cameras, beacon.services.Videos } {
+    if (try beacon.services.Cameras.get(id)) is .Err(_) { return .Reply(http.Response.status(404)) }
+    beacon.services.Videos.open(id, viewer)
+    let head = http.ResponseHead.ok()
+    head = head.with_header("Content-Type", "video/mp4") ?? http.ResponseHead.ok()
+    head = head.with_header("Cache-Control", "no-store") ?? http.ResponseHead.ok()
+    .Pull { head }
+}
+
+/// Sends what is new. Called again when `viewer` can take more.
+pub fn next(viewer: u64, mut out: std.bytes.Bytes) -> http.PullStep needs { beacon.services.Videos } {
+    let read = beacon.services.Videos.read(viewer, mut out) ?? .TooLate
+    match read {
+        .Some => .More,
+        .Nothing => .Wait,
+        .TooLate => .Done,
+    }
+}

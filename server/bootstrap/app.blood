@@ -2,7 +2,7 @@ namespace beacon.bootstrap
 
 /// The app: the routes, the handlers that answer them and the services the handlers use.
 /// `main` adds what depends on the settings: the cameras and the frontend.
-pub bundle App = { beacon.routes.Web.App, WebHandlers, ApiHandlers, beacon.services.Pictures.InMemory }
+pub bundle App = { beacon.routes.WithLive, beacon.routes.Web.App, WebHandlers, ApiHandlers, beacon.services.Pictures.InMemory, beacon.services.Videos.InMemory }
 
 /// Sends each web route to its handler.
 pub layer WebHandlers: beacon.routes.Web
@@ -30,33 +30,33 @@ pub fn frontend(settings: beacon.settings.Settings) -> beacon.inertia.Frontend
     beacon.inertia.built(settings.web)?
 }
 
-/// Runs the whole app: watches the cameras in the background and serves until Ctrl-C.
+/// Runs the whole app, on this machine only: serves until Ctrl-C, and watches the cameras in the
+/// background.
 pub fn run(settings: beacon.settings.Settings)
     needs {
-        http.App, beacon.services.Pictures, std.tasks.Tasks,
+        http.Exchange, beacon.services.Pictures, beacon.services.Videos, std.tasks.Tasks,
         std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio, std.sys.Process,
     }
     fails { std.sys.IoError, http.RouteConflict } {
+    let signals = std.sys.Signals.open([.Int, .Term])?
+    defer signals.close() ?? ()
+    // Live video never finishes on its own, so stopping doesn't wait long for it.
+    let (server, handle) = http.BoundServer.bind(http.ServerConfig { port: settings.port, drain_ms: 200 })?
+    defer handle.release()
+    std.sys.Stdio.eprintln("Beacon is listening on http://localhost:${settings.port}")
+
     scope {
         // Stops the workers, and with them ffmpeg, once the server is done.
         defer std.tasks.scope_token().cancel()
         let workers = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
         for i in 0..settings.cameras.len() {
             workers.push_linear(fork { beacon.workers.pictures.watch(settings.cameras[i]) })
+            workers.push_linear(fork { beacon.workers.videos.watch(settings.cameras[i], handle) })
         }
         defer workers.drain_with({ move w => std.tasks.Task.cancel(move w) })
-        serve(settings.port)?
+        // Parts of the http package Beacon doesn't use.
+        provide { http.Ticker.None, http.SseHub.None, http.WorkerLane.None, http.PipeLane.None } {
+            http.BoundServer.run_on_signals(move server, signals)?
+        }
     }
-}
-
-/// Serves the app on this machine only, until Ctrl-C.
-pub fn serve(port: u16)
-    needs { http.App, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio }
-    fails { std.sys.IoError, http.RouteConflict } {
-    let listener = http.listen(port)?
-    defer { std.sys.Net.close(move listener) ?? () }
-    let signals = std.sys.Signals.open([.Int, .Term])?
-    defer signals.close() ?? ()
-    std.sys.Stdio.eprintln("Beacon is listening on http://localhost:$port")
-    http.serve_on_signals(listener, signals, http.ServeOptions {}, { _ => .Continue })?
 }

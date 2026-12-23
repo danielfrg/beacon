@@ -20,7 +20,7 @@ the server with Inertia; the others use the JSON API. Both are defined in `serve
 4. [x] A web client for the made-up cameras: Svelte pages rendered with Inertia, next to the JSON API
    for other clients.
 5. [x] Real cameras, from a configuration file, with a picture about every second.
-6. [ ] Live video.
+6. [x] Live video, as fragmented MP4 over HTTP, without sound for now.
 
 After that, in an order still to be decided: recording, object detection, deployment, the iOS
 client.
@@ -29,5 +29,5 @@ client.
 
 Beacon runs `ffmpeg` for video. Blood has no packages for WebRTC, nor for running detection models.
 
-- **Live view:** WebRTC is a lot to write. Fragmented MP4 over HTTP is simpler, with more delay.
+- **Live view:** is about a second of delay good enough, or do we need WebRTC?
 - **Detection:** what runs the model, and on which hardware?

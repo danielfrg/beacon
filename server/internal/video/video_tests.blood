@@ -1,0 +1,98 @@
+namespace beacon.video
+
+/// An MP4 box.
+fn boxed(name: str, contents: [u8]) -> Vec<u8> {
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_u32_be((contents.len() + 8).to_u32())
+    bytes.push_str(name)
+    bytes.push_bytes(contents)
+    bytes.into_vec()
+}
+
+fn frame(is_keyframe: bool, picture: str) -> Vec<u8> {
+    let info: [u8] = if is_keyframe {
+        b"\x00\x00\x00\x05\x00\x00\x00\x01\x00\x00\x00\x70\x02\x00\x00\x00"
+    } else {
+        b"\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00\x6c\x00\x00\x00\x05"
+    }
+    let bytes = std.bytes.Bytes.from_vec(boxed("moof", boxed("trun", info)))
+    bytes.push_bytes(boxed("mdat", std.bytes.of_str(picture)))
+    bytes.into_vec()
+}
+
+fn text(bytes: std.bytes.Bytes) -> str { bytes.to_str() ?? "?" }
+
+/// What a viewer at `at` is given now.
+fn next(b: Broadcast, mut at: Position) -> (Read, str) {
+    let out = std.bytes.Bytes.new()
+    let read = b.read(mut at, mut out)
+    (read, text(out))
+}
+
+test "an MP4 is taken apart, once each part is whole" {
+    let bytes = std.bytes.Bytes.new()
+    let header = std.bytes.Bytes.from_vec(boxed("ftyp", b"iso5"))
+    header.push_bytes(boxed("moov", b"about"))
+    bytes.push_bytes(header.view_of())
+    bytes.push_bytes(frame(true, "whole"))
+    let change = frame(false, "change")
+    bytes.push_bytes(change[0..20])
+
+    assert next_part(mut bytes) == .Some(.Header(header.into_vec()))
+    assert next_part(mut bytes) == .Some(.Keyframe(frame(true, "whole")))
+    assert next_part(mut bytes) == .None
+    bytes.push_bytes(change[20..change.len()])
+    assert next_part(mut bytes) == .Some(.Frame(change))
+    assert bytes.is_empty()
+}
+
+test "viewers start at the newest keyframe and then get what is new" {
+    let b = Broadcast.new()
+    let early = Position {}
+    b.add(.Header([72]))
+    b.add(.Frame([120]))
+    assert next(b, mut early) == (.Nothing, "")
+
+    b.add(.Keyframe([65]))
+    b.add(.Frame([97]))
+    assert next(b, mut early) == (.Some, "HAa")
+    assert next(b, mut early) == (.Nothing, "")
+
+    b.add(.Frame([98]))
+    b.add(.Keyframe([66]))
+    let late = Position {}
+    assert next(b, mut late) == (.Some, "HB")
+    assert next(b, mut early) == (.Some, "b")
+    assert next(b, mut early) == (.Some, "B")
+}
+
+test "a viewer that is too far behind has to start again" {
+    let b = Broadcast.new()
+    let slow = Position {}
+    b.add(.Header([72]))
+    b.add(.Keyframe([65]))
+    assert next(b, mut slow) == (.Some, "HA")
+    b.add(.Keyframe([66]))
+    b.add(.Keyframe([67]))
+    assert next(b, mut slow) == (.TooLate, "")
+}
+
+test "memory stays the same however long the video is" {
+    let b = Broadcast.new()
+    for _ in 0..1000 {
+        b.add(.Keyframe(std.bytes.Bytes.zeroed(1000).into_vec()))
+        b.add(.Frame(std.bytes.Bytes.zeroed(1000).into_vec()))
+    }
+    assert b.previous.len() + b.newest.len() == 4000
+    assert b.previous.cap() + b.newest.cap() < 16_000
+}
+
+test "video without keyframes is dropped instead of filling the memory" {
+    let b = Broadcast.new()
+    let viewer = Position {}
+    b.add(.Keyframe([65]))
+    let _ = next(b, mut viewer)
+    for _ in 0..20 { b.add(.Frame(std.bytes.Bytes.zeroed(1_048_576).into_vec())) }
+    assert b.newest.is_empty() && b.newest.cap() == 0
+    assert next(b, mut viewer) == (.TooLate, "")
+}

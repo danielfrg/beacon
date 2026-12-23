@@ -1,0 +1,37 @@
+/// Feature tests: requests go through the routes, without a network.
+namespace beacon.tests
+
+/// One camera, so a test doesn't depend on the made-up ones.
+layer OneCamera: beacon.services.Cameras {
+    fn list() -> Vec<beacon.cameras.Camera> {
+        [beacon.cameras.Camera { id: "porch", name: "Porch" }]
+    }
+}
+
+test "the health check answers" {
+    provide { beacon.bootstrap.App } {
+        let res = http.call(.Get, "/healthz")
+        assert res.status == 200
+        assert res.body == .Text("ok")
+    }
+}
+
+test "cameras are listed as JSON" {
+    provide { beacon.routes.Api.App, beacon.bootstrap.Handlers, OneCamera } {
+        let res = http.call(.Get, "/api/cameras")
+        assert res.status == 200
+        assert res.body == .Text(r#"[{"id":"porch","name":"Porch"}]"#)
+    }
+}
+
+test "the app starts with the example cameras" {
+    provide { beacon.bootstrap.App } {
+        assert beacon.handlers.cameras.index().len() == 2
+    }
+}
+
+test "an unknown page is not found" {
+    provide { beacon.bootstrap.App } {
+        assert http.call(.Get, "/missing").status == 404
+    }
+}

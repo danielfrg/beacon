@@ -1,42 +1,8 @@
 namespace beacon
 
-const PORT: u16 = 8080
-
-/// The web app. `routes` gives each path a number, and `handle` answers it.
-layer Web: http.App {
-    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
-        b.add(.Get, "/", 0)?
-    }
-
-    fn handle(mut req: http.Request) -> http.Response {
-        // No route matched: the answer is a 404 or a 405.
-        if http.unmatched_response(req) is .Some(answer) { return answer }
-        http.Response.text(200, "Hello, world!\n")
-    }
-}
-
-/// Serves on this machine only, until Ctrl-C.
-pub fn main() fails { std.sys.IoError, http.RouteConflict } {
-    provide { std.sys.Host, Web } {
-        let listener = http.listen(PORT)?
-        defer { std.sys.Net.close(move listener) ?? () }
-        let signals = std.sys.Signals.open([.Int, .Term])?
-        defer signals.close() ?? ()
-        std.sys.Stdio.eprintln("Beacon is listening on http://localhost:$PORT")
-        http.serve_on_signals(listener, signals, http.ServeOptions {}, { _ => .Continue })?
-    }
-}
-
-test "the home page says hello" {
-    provide { Web } {
-        let page = http.call(.Get, "/")
-        assert page.status == 200
-        assert page.body == .Text("Hello, world!\n")
-    }
-}
-
-test "an unknown page is not found" {
-    provide { Web } {
-        assert http.call(.Get, "/missing").status == 404
+/// Starts the app. Everything it is made of is put together in `bootstrap/`.
+pub fn main() fails { std.sys.IoError, http.RouteConflict, beacon.settings.Invalid } {
+    provide { std.sys.Host, beacon.bootstrap.App } {
+        beacon.bootstrap.serve(beacon.settings.load()?)?
     }
 }

@@ -1,0 +1,4 @@
+namespace beacon.handlers.health
+
+/// Says the server is up.
+pub fn show() -> str { "ok" }

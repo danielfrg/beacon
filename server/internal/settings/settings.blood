@@ -1,0 +1,21 @@
+namespace beacon.settings
+
+const DEFAULT_PORT: u16 = 8080
+
+/// What can be set from outside, with environment variables.
+@derive(Copy)
+pub struct Settings {
+    /// `BEACON_PORT`
+    port: u16,
+}
+
+/// A variable is set to something Beacon can't use.
+@derive(Eq, Show)
+pub struct Invalid { name: str, value: str }
+
+pub fn load() -> Settings needs { std.sys.Env } fails { Invalid } {
+    let .Some(text) = std.sys.Env.var("BEACON_PORT") else { return Settings { port: DEFAULT_PORT } }
+    let port = std.num.parse_u64(text) ?? 0
+    if port == 0 || port > 65535 { fail Invalid { name: "BEACON_PORT", value: text } }
+    Settings { port: port.to_u16() }
+}

@@ -1,30 +1,32 @@
 # Agent instructions
 
-Beacon is a server and a set of clients for Frigate cameras: web first, then iOS, maybe desktop.
-`PLAN.md` has the architecture and the order of work. Do one step at a time.
+Beacon is a NVR server and app written in Blood.
 
-The Frigate source is in `~/code/frigate`. The earlier iOS app, which talks to Frigate directly, is
-on `main`.
+It is at the very beginning: the server answers `/healthz` and lists made-up cameras at
+`/api/cameras`. See [PLAN.md](PLAN.md) for what comes next.
 
-## Server (`server/`)
+Designed to replace Frigate which souce can be found in `~/code/frigate`.
 
-- Written in Blood, a pre-alpha language: don't guess syntax or library APIs. Run `blood guide`,
-  `blood guide std` and `blood guide list`, or `blood show NAME` / `blood map --sig 'http.*'`.
-- After edits run `blood test`. Before finishing run `blood check` and `blood lint` as well; advice
-  about `http.*` and `tls.*` is about Blood's own packages.
-- `toolchain` in `package.blood` pins the compiler. After changing it run `blood pkg update`.
-- Keep the package in `server/`: Blood reads the whole package folder and refuses symlinks, so it
-  can't share a folder with `node_modules`.
-- A trap (index out of range, integer overflow) ends the whole server. Use the operations that fail
-  instead (`get_view`, `checked_add`) on anything from a request or from Frigate.
-- Blood's TLS is unaudited: serve plain HTTP behind a proxy that handles HTTPS.
+## Server structure
 
-## Design
+Laravel-like. In `server/`:
 
-- Content (camera imagery) is the hero; the UI stays out of the way. Dark-first, calm, well spaced.
-- Glanceable: see all cameras at once, reach one camera in one tap.
-- Be gentle on battery and bandwidth: no grid of simultaneous video decoders.
-- Mostly read-only; any action that changes the server is explicit and clearly labelled.
+- `main.blood`: starts the app, nothing else
+- `bootstrap/`: puts settings, services and routes together
+- `routes/`: every URL, in one place
+- `handlers/`: one per resource: reads the request, returns the response
+- `services/`: what handlers use, swappable in tests
+- `internal/`: code that knows nothing about HTTP
+- `tests/`: tests that go through the routes
+
+## Blood
+
+- It is pre-alpha: don't guess syntax or library APIs. Run `blood guide`, `blood guide std`,
+  `blood guide list` or `blood show NAME`.
+- After edits run `blood test`. Before finishing also run `blood check`, then `blood lint` (one at a
+  time). Lint advice about `http.*` and `tls.*` is about Blood's own packages.
+- Keep the package in `server/`: Blood refuses symlinks, so it can't share a folder with
+  `node_modules`.
 
 Never include real hostnames, domains or IPs in the repo; use example.com and
 RFC 5737 addresses in docs and tests.

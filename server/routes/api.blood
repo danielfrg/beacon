@@ -1,0 +1,11 @@
+namespace beacon.routes
+
+/// Every route. This is also the contract with the clients: what each one takes and returns.
+@derive(http.Api)
+pub service Api {
+    @http.get(path: "/healthz")
+    fn health() -> str
+
+    @http.get(path: "/api/cameras")
+    fn cameras() -> Vec<beacon.cameras.Camera>
+}

@@ -1,0 +1,16 @@
+namespace beacon.settings
+
+test "the port is 8080 unless it is set" {
+    provide { std.sys.Env.Empty } { assert load()?.port == 8080 }
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("BEACON_PORT", "9000")])?) } {
+        assert load()?.port == 9000
+    }
+}
+
+test "a port that can't be used is refused" {
+    for bad in ["", "web", "0", "65536"] {
+        provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("BEACON_PORT", bad.clone())])?) } {
+            assert (try load()).is_err()
+        }
+    }
+}

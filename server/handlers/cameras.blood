@@ -1,0 +1,6 @@
+namespace beacon.handlers.cameras
+
+/// Every camera.
+pub fn index() -> Vec<beacon.cameras.Camera> needs { beacon.services.Cameras } {
+    beacon.services.Cameras.list()
+}

@@ -1,0 +1,22 @@
+namespace beacon.bootstrap
+
+/// The app: the routes, the handlers that answer them and the services the handlers use.
+pub bundle App = { beacon.routes.Api.App, Handlers, beacon.services.Cameras.Example }
+
+/// Sends each route to its handler.
+pub layer Handlers: beacon.routes.Api needs { beacon.services.Cameras } {
+    fn health() -> str { beacon.handlers.health.show() }
+    fn cameras() -> Vec<beacon.cameras.Camera> { beacon.handlers.cameras.index() }
+}
+
+/// Serves the app on this machine only, until Ctrl-C.
+pub fn serve(settings: beacon.settings.Settings)
+    needs { http.App, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio }
+    fails { std.sys.IoError, http.RouteConflict } {
+    let listener = http.listen(settings.port)?
+    defer { std.sys.Net.close(move listener) ?? () }
+    let signals = std.sys.Signals.open([.Int, .Term])?
+    defer signals.close() ?? ()
+    std.sys.Stdio.eprintln("Beacon is listening on http://localhost:${settings.port}")
+    http.serve_on_signals(listener, signals, http.ServeOptions {}, { _ => .Continue })?
+}

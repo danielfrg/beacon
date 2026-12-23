@@ -1,0 +1,10 @@
+namespace beacon.cameras
+
+/// A camera, as the clients see it.
+@derive(std.Json, Eq, Show)
+pub struct Camera {
+    /// Names the camera in URLs.
+    id: str,
+    /// What people call it.
+    name: str,
+}

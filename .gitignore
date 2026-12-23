@@ -1,7 +1,9 @@
-*.xcodeproj/
-build/
-DerivedData/
-.DS_Store
-xcuserdata/
-.superpowers/
+# Blood
+.blood/
+*.o
+/server/beacon
+
+# Old iOS signing settings
 Config/Local.xcconfig
+
+.DS_Store

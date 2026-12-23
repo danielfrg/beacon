@@ -1,76 +1,22 @@
 # Beacon
 
-A Frigate iOS app: a glanceable list of camera snapshots and a smooth full-screen live view (WebRTC).
+Beacon is an NVR application in Blood a [Frigate](https://frigate.video) replacement.
 
-## Develop
+Beacon is being rebuilt: a server written in [Blood](https://github.com/anomalyco/blood), a web
+client first, then iOS. Right now the server only says hello. See [PLAN.md](PLAN.md) for the steps.
+The iOS app that talks to Frigate directly is on the `main` branch.
 
-Requires Xcode, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`) and an iOS simulator runtime.
+## Run the server
 
-```sh
-xcodegen generate                      # regenerate Beacon.xcodeproj from project.yml
-open Beacon.xcodeproj                  # or build from the CLI below
-xcodebuild test -project Beacon.xcodeproj -scheme Beacon \
-  -destination 'platform=iOS Simulator,name=iPhone 17'
-```
-
-## Mock Frigate server
-
-No Frigate handy? Run a stand-in that serves `/api/config`, changing snapshots and toggle endpoints:
+Install Blood (macOS 15+ on Apple Silicon needs the Xcode Command Line Tools), then:
 
 ```sh
-python3 tools/mock-frigate/server.py            # http://127.0.0.1:5000
-python3 tools/mock-frigate/server.py --fail-toggles
+cd server
+blood run     # http://localhost:8080, Ctrl-C to stop
+blood test
 ```
 
-Live (WebRTC) view needs a real Frigate server; against the mock it shows the snapshot fallback.
+`blood build -o beacon` makes a single native binary.
 
-Launch the app pointed at a server without typing the URL (simulator):
-
-```sh
-xcrun simctl launch booted com.example.Beacon -serverURL http://127.0.0.1:5000
-```
-
-## UI tests
-
-End-to-end flows run against the mock server (start it first):
-
-```sh
-python3 tools/mock-frigate/server.py &
-xcodebuild test -project Beacon.xcodeproj -scheme BeaconUI \
-  -destination 'platform=iOS Simulator,name=iPhone 17'
-```
-
-## Live view
-
-Full-screen live view uses WebRTC, negotiated over Frigate's signaling WebSocket on the normal Frigate port
-(`/live/webrtc/api/ws`). Video flows over go2rtc's WebRTC port (8555 by default), so the server must advertise
-a candidate address your phone can reach (`go2rtc.webrtc.candidates`). If WebRTC can't connect, the view
-falls back to refreshing snapshots and shows why.
-
-Known limitations (MVP): no authentication, plain HTTP on a local network only, no audio, no recordings,
-and the iOS WebRTC build reliably decodes H.264 only (H.265 cameras may fall back to snapshots).
-The first time you connect, iOS asks for local network access; allow it.
-
-## Running on a physical iPhone
-
-1. In Xcode, sign in under Settings → Accounts (a free Apple ID works) and enable Developer Mode on the phone.
-2. Create `Config/Local.xcconfig` (git-ignored) with your own team and a unique bundle ID:
-
-   ```
-   DEVELOPMENT_TEAM = YOURTEAMID
-   PRODUCT_BUNDLE_IDENTIFIER = com.example.YourBeacon
-   ```
-3. `xcodegen generate`, then build and install:
-
-   ```sh
-   xcodebuild -project Beacon.xcodeproj -scheme Beacon -destination 'id=<device UDID>' \
-     -allowProvisioningUpdates -derivedDataPath build build
-   xcrun devicectl device install app --device <device UDID> build/Build/Products/Debug-iphoneos/Beacon.app
-   xcrun devicectl device process launch --device <device UDID> <your bundle id>
-   ```
-
-The first launch asks you to trust the developer app (Settings → General → VPN & Device Management) and to allow local network access.
-
-## Releasing
-
-See [RELEASING.md](RELEASING.md) for TestFlight and App Store uploads (`scripts/release.sh`).
+If the Blood installer stops with `mv: invalid option -- 'h'`, GNU coreutils is ahead of the macOS
+tools on your `PATH`. Run it as `PATH=/usr/bin:/bin:/usr/sbin:/sbin sh install.sh`.

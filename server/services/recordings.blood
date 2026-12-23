@@ -4,6 +4,10 @@ namespace beacon.services
 pub service Recordings {
     /// Oldest first.
     fn clips(camera: str) -> Vec<beacon.recordings.Clip>
+    /// When something moved, oldest first.
+    fn motion(camera: str) -> Vec<beacon.motion.Motion>
+    /// How much moved on a day in UTC, like `2026-01-31`, oldest first.
+    fn activity(camera: str, day: str) -> Vec<beacon.motion.Activity> fails { std.NotFound }
     /// Where the file of a clip is.
     fn path(camera: str, file: str) -> str fails { std.NotFound }
 }
@@ -13,6 +17,14 @@ pub layer Recordings.In(settings: Option<beacon.recordings.Settings>): Recording
     fn clips(camera: str) -> Vec<beacon.recordings.Clip> {
         let .Some(s) = settings else { return [] }
         beacon.recordings.clips(s, camera) ?? []
+    }
+    fn motion(camera: str) -> Vec<beacon.motion.Motion> {
+        let .Some(s) = settings else { return [] }
+        beacon.recordings.motion(s, camera) ?? []
+    }
+    fn activity(camera: str, day: str) -> Vec<beacon.motion.Activity> fails { std.NotFound } {
+        let .Some(s) = settings else { return [] }
+        beacon.recordings.activity(s, camera, day)?
     }
     fn path(camera: str, file: str) -> str fails { std.NotFound } {
         let .Some(s) = settings else { fail std.NotFound {} }

@@ -1,0 +1,108 @@
+namespace beacon.recordings
+
+/// When something moved is kept next to the recordings: a file for each day in UTC, like
+/// `front_door/2026-01-31.motion`, with a line for each time: `<start> <end>`.
+const MOTION: str = ".motion"
+/// How much moved is in a file of its own, because it is far longer, with a line for each ten
+/// seconds in which something did: `<time> <amount>`.
+const ACTIVITY: str = ".activity"
+
+/// Remembers that something moved in front of the camera.
+pub fn add_motion(settings: Settings, camera: str, motion: beacon.motion.Motion)
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    add_line(settings, camera, motion.start, MOTION, "${motion.start} ${motion.end}")?
+}
+
+/// Remembers how much moved in front of the camera.
+pub fn add_activity(settings: Settings, camera: str, activity: beacon.motion.Activity)
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    add_line(settings, camera, activity.time, ACTIVITY, "${activity.time} ${activity.amount}")?
+}
+
+/// Adds to the file of the day `time` is in.
+fn add_line(settings: Settings, camera: str, time: i64, ending: str, line: str)
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    let day = file_name(std.time.Timestamp { ns: time * 1_000_000 })[0..10].clone()
+    let file = std.sys.Fs.open("${settings.camera_dir(camera)}/$day$ending", .Append)?
+    defer std.sys.Fs.close_quiet(move file)
+    std.sys.Fs.write_all(file, std.bytes.of_str("$line\n"))?
+}
+
+/// How much moved on a day in UTC, like `2026-01-31`, oldest first. Fails when that isn't a day.
+pub fn activity(settings: Settings, camera: str, day: str) -> Vec<beacon.motion.Activity>
+    needs { std.sys.Fs } fails { std.NotFound } {
+    // Nothing else on the disk can be reached.
+    if !is_day(day) { fail std.NotFound {} }
+    let found: Vec<beacon.motion.Activity> = []
+    let text = std.sys.Fs.read_text("${settings.camera_dir(camera)}/$day$ACTIVITY") ?? return found
+    for line in std.text.lines(text) {
+        let (time, amount) = parse_numbers(line) ?? continue
+        found.push(beacon.motion.Activity { time: time.to_i64(), amount })
+    }
+    found
+}
+
+/// When something moved, oldest first, as far back as there are recordings.
+pub fn motion(settings: Settings, camera: str) -> Vec<beacon.motion.Motion>
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    let found: Vec<beacon.motion.Motion> = []
+    let names = std.sys.Fs.list(settings.camera_dir(camera))?.map({ e => e.name.clone() })
+    let .Some(first) = first_recording(names) else { return found }
+    let since = (start_of(first) ?? return found).ns / 1_000_000
+    names.sort()
+    for name in names {
+        if !is_of_day(name, MOTION) { continue }
+        // It can have been deleted since.
+        let text = std.sys.Fs.read_text("${settings.camera_dir(camera)}/$name") ?? continue
+        for line in std.text.lines(text) {
+            // A crash can leave half a line.
+            let motion = parse_motion(line) ?? continue
+            if motion.end >= since { found.push(motion) }
+        }
+    }
+    found
+}
+
+/// Deletes the days before the camera's first recording.
+fn clean_motion(settings: Settings, camera: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names = std.sys.Fs.list(settings.camera_dir(camera))?.map({ e => e.name.clone() })
+    let .Some(first) = first_recording(names) else { return }
+    for name in names {
+        if (is_of_day(name, MOTION) || is_of_day(name, ACTIVITY)) && name[0..10].clone() < first[0..10].clone() {
+            std.sys.Fs.remove("${settings.camera_dir(camera)}/$name")?
+        }
+    }
+}
+
+fn first_recording(names: Vec<str>) -> Option<str> {
+    let first: Option<str> = .None
+    for name in names {
+        if is_recording(name) && name < (first ?? "9") { first = .Some(name.clone()) }
+    }
+    first
+}
+
+/// Whether `name` is a day and then `ending`.
+fn is_of_day(name: str, ending: str) -> bool {
+    name.len() == 10 + ending.len() && name.ends_with(ending) && is_day(name[0..10].clone())
+}
+
+fn is_day(text: str) -> bool { text.len() == 10 && is_recording("${text}T00-00-00.mp4") }
+
+fn parse_motion(line: str) -> Option<beacon.motion.Motion> {
+    let (start, end) = parse_numbers(line) ?? return .None
+    if start > end { return .None }
+    .Some(beacon.motion.Motion { start: start.to_i64(), end: end.to_i64() })
+}
+
+/// The two numbers in a line.
+fn parse_numbers(line: str) -> Option<(u64, u64)> {
+    let parts = line.split(" ")
+    if parts.len() != 2 { return .None }
+    let first: Option<u64> = try { std.num.parse_u64(parts[0])? }
+    let second: Option<u64> = try { std.num.parse_u64(parts[1])? }
+    match (first, second) {
+        (.Some(first), .Some(second)) => .Some((first, second)),
+        _ => .None,
+    }
+}

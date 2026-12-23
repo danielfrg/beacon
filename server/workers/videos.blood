@@ -24,7 +24,7 @@ pub fn watch(source: beacon.cameras.Source, recordings: Option<beacon.recordings
         }
         let unwatched = 0u64
         try {
-            beacon.ffmpeg.video(source.url, record_to, { part =>
+            beacon.ffmpeg.video(source.url, source.sound, record_to, { part =>
                 if part is .Keyframe(_) {
                     unwatched = if beacon.services.Videos.is_watched(id) { 0 } else { unwatched + 1 }
                 }

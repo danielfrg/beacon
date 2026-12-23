@@ -5,12 +5,21 @@ namespace beacon.ffmpeg
 ///
 /// With `record_to`, also writes it to that folder, a file for each minute. The same `ffmpeg` does
 /// both, so when it can't write the files there is no live video either.
-pub fn video(url: str, record_to: Option<str>, on_part: |beacon.video.Part| -> bool)
+///
+/// With `sound`, both have the camera's sound too, if it sends any. MP4 needs it to be AAC.
+pub fn video(url: str, sound: bool, record_to: Option<str>, on_part: |beacon.video.Part| -> bool)
     needs { std.sys.Process } fails { Stopped } {
-    let args = if record_to is .Some(dir) { recording_args(dir) } else { [] }
+    let args: Vec<str> = []
+    if record_to is .Some(dir) {
+        for arg in copy_args(sound) { args.push(arg.clone()) }
+        for arg in recording_args(dir) { args.push(arg.clone()) }
+    }
+    for arg in copy_args(sound) { args.push(arg.clone()) }
     for arg in [
-        "-an", "-c:v", "copy", "-f", "mp4", "-flush_packets", "1",
-        "-movflags", "frag_every_frame+empty_moov+default_base_moof",
+        // A new part as soon as there is another frame. Not `frag_every_frame`: with sound it writes
+        // frames that are 0 long, and browsers then drop the video until the next keyframe.
+        "-f", "mp4", "-flush_packets", "1", "-frag_duration", "1",
+        "-movflags", "frag_keyframe+empty_moov+default_base_moof",
     ] { args.push(arg.clone()) }
     run(url, [], args, { mut output =>
         let more = true
@@ -19,9 +28,21 @@ pub fn video(url: str, record_to: Option<str>, on_part: |beacon.video.Part| -> b
     })?
 }
 
+/// What to take from the camera, as it is.
+fn copy_args(sound: bool) -> Vec<str> {
+    if !sound { return ["-map", "0:v:0", "-c", "copy"] }
+    // The ? is for cameras that don't send sound.
+    ["-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-bsf:a", "setts=$STEADY_SOUND"]
+}
+
+/// Evens out the times of the sound. An AAC frame is 1024 samples long, but cameras send times that
+/// jump around. After a jump of two frames browsers drop the video until the next keyframe, so here
+/// each frame comes about 1024 after the one before, and only slowly follows the camera's times.
+const STEADY_SOUND: str = r#"pts=if(N\,PREV_OUTPTS+1024+clip((PTS-PREV_OUTPTS-1024)/16\,-64\,800)\,PTS):dts=if(N\,PREV_OUTDTS+1024+clip((PTS-PREV_OUTDTS-1024)/16\,-64\,800)\,PTS):duration=1024"#
+
 fn recording_args(dir: str) -> Vec<str> {
     [
-        "-an", "-c:v", "copy", "-f", "segment",
+        "-f", "segment",
         // A new file at the first keyframe of each minute.
         "-segment_time", "60", "-segment_atclocktime", "1", "-reset_timestamps", "1",
         // While a file is being written it can already be played, so a crash doesn't lose it.

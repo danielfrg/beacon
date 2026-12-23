@@ -1,0 +1,20 @@
+namespace beacon.ffmpeg
+
+/// Gives `on_frame` the video at `url` as `fps` frames a second, `width` by `height`: a byte for the
+/// brightness of each pixel.
+pub fn frames(url: str, width: u64, height: u64, fps: u64, on_frame: |[u8]| -> ())
+    needs { std.sys.Process } fails { Stopped } {
+    let size = width * height
+    let output_args = [
+        "-an", "-threads", "1", "-filter_threads", "1",
+        // `area` takes the average of the pixels, which removes noise.
+        "-vf", "fps=$fps,scale=$width:$height:flags=area:out_range=full,format=gray", "-f", "rawvideo",
+    ]
+    run(url, [], output_args, { mut output =>
+        while output.len() >= size {
+            on_frame(output.view_range(0, size))
+            output.consume(size)
+        }
+        true
+    })?
+}

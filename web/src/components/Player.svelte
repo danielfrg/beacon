@@ -2,6 +2,7 @@
   // Plays the clips of a camera as if they were one long video. While one of the two videos is
   // shown, the other gets the next clip ready.
   import { clipAt } from "../lib/recordings";
+  import { sound } from "../lib/sound.svelte";
   import type { Clip } from "../lib/types";
 
   let {
@@ -150,7 +151,7 @@
     <video
       bind:this={videos[index]}
       class={{ shown: shown === index }}
-      muted
+      muted={!sound.on || shown !== index}
       playsinline
       preload="auto"
       onended={() => index === shown && ended()}

@@ -94,3 +94,53 @@ test "clips are the finished recordings, with their times" {
     assert finished(all.clone(), std.time.Timestamp { ns: monday.ns + 2 * minute + 1_000_000_000 }) == [a.clone()]
     assert finished(move all, std.time.Timestamp { ns: monday.ns + 3 * minute }) == [a, b]
 }
+
+test "motion is kept for each day, as long as the recordings" {
+    provide { std.sys.MemFs, std.sys.Clock.Live } {
+        let settings = limits(36_500, .None, 0)
+        prepare(settings, "porch")?
+        assert motion(settings, "porch")? == []
+        let monday = std.time.parse_rfc3339("2026-01-05T10:00:00Z")?.ns / 1_000_000
+        let a = beacon.motion.Motion { start: monday + 1000, end: monday + 2000 }
+        let b = beacon.motion.Motion { start: monday + 5000, end: monday + 9000 }
+        let tuesday = beacon.motion.Motion { start: monday + 86_400_000, end: monday + 86_401_000 }
+        for m in [a, b, tuesday] { add_motion(settings, "porch", m)? }
+        std.sys.write_text("/rec/porch/2026-01-06.motion", "${std.sys.Fs.read_text("/rec/porch/2026-01-06.motion")?}17")?
+
+        // Without a recording there is nothing to look at.
+        assert motion(settings, "porch")? == []
+        std.sys.write_text("/rec/porch/$MONDAY", "video")?
+        assert motion(settings, "porch")? == [a, b, tuesday]
+
+        clean(settings)?
+        assert std.sys.Fs.exists("/rec/porch/2026-01-05.motion")?
+        std.sys.Fs.remove("/rec/porch/$MONDAY")?
+        std.sys.write_text("/rec/porch/$TUESDAY", "video")?
+        clean(settings)?
+        assert !std.sys.Fs.exists("/rec/porch/2026-01-05.motion")?
+        assert motion(settings, "porch")? == [tuesday]
+    }
+}
+
+test "how much moved is kept for each day, as long as the recordings" {
+    provide { std.sys.MemFs, std.sys.Clock.Live } {
+        let settings = limits(36_500, .None, 0)
+        prepare(settings, "porch")?
+        let monday = std.time.parse_rfc3339("2026-01-05T10:00:00Z")?.ns / 1_000_000
+        let a = beacon.motion.Activity { time: monday, amount: 4 }
+        let b = beacon.motion.Activity { time: monday + 10_000, amount: 250 }
+        let tuesday = beacon.motion.Activity { time: monday + 86_400_000, amount: 31 }
+        for found in [a, b, tuesday] { add_activity(settings, "porch", found)? }
+        assert activity(settings, "porch", "2026-01-05")? == [a, b]
+        assert activity(settings, "porch", "2026-01-06")? == [tuesday]
+        assert activity(settings, "porch", "2026-01-07")? == []
+        for bad in ["", "monday", "../2026-01", "2026-01-05/", "2026-01-05.activity"] {
+            assert (try activity(settings, "porch", bad)).is_err()
+        }
+
+        std.sys.write_text("/rec/porch/$TUESDAY", "video")?
+        clean(settings)?
+        assert activity(settings, "porch", "2026-01-05")? == []
+        assert activity(settings, "porch", "2026-01-06")? == [tuesday]
+    }
+}

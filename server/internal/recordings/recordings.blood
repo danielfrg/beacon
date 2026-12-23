@@ -59,6 +59,9 @@ pub fn clean(settings: Settings) needs { std.sys.Fs, std.sys.Clock } fails { std
     for r in too_many(settings, list(settings.dir)?, std.sys.Clock.wall()) {
         std.sys.Fs.remove("${settings.camera_dir(r.camera)}/${r.file}")?
     }
+    for folder in std.sys.Fs.list(settings.dir)? {
+        if folder.kind == .Dir { clean_motion(settings, folder.name)? }
+    }
 }
 
 /// Every recording in `dir`. Other files there are left alone.

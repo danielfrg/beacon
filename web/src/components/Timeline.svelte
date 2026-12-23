@@ -1,13 +1,16 @@
 <script lang="ts">
   // Time from top (newest) to bottom. The line stays where it is and time moves below it, by
   // dragging, scrolling or with the arrow keys. A click goes to that moment.
-  import type { Span } from "../lib/recordings";
+  import { join, type Span } from "../lib/recordings";
   import { formatDay, formatShortTime, formatTime } from "../lib/time";
+  import type { Activity } from "../lib/types";
 
   let {
     at,
     now,
     spans,
+    motion,
+    activity,
     scale,
     onscrub,
     onscrubend,
@@ -16,6 +19,10 @@
     at: number;
     now: number;
     spans: Span[];
+    /** When something moved. */
+    motion: Span[];
+    /** How much moved, oldest first. */
+    activity: Activity[];
     /** Milliseconds in a pixel. */
     scale: number;
     /** While moving, with where it is now. */
@@ -49,15 +56,43 @@
   const bottom = $derived(at - (height - line) * scale);
   const oldest = $derived(spans[0]?.start ?? now);
 
-  const visible = $derived(
+  /** The ones in view, and where to draw them. */
+  const place = (spans: Span[]) =>
     spans
       .filter((span) => span.end > bottom && span.start < top)
       .map((span) => {
         const from = Math.max(-10, y(span.end));
         const to = Math.min(height + 10, y(span.start));
-        return { start: span.start, from, height: Math.max(2, to - from) };
-      }),
-  );
+        return { start: span.start, from, height: Math.max(3, to - from) };
+      });
+
+  // Zoomed out, a day can have thousands of moments with motion: those that touch are drawn as one.
+  const joinedMotion = $derived(join(motion, 3 * scale));
+
+  /** How wide the bars can be. */
+  const BAR = 56;
+  /** The amount with the widest bar: a tenth of the picture. */
+  const FULL = 1000;
+
+  /** A bar for each ten seconds, or for more of them when zoomed out: then the largest counts. */
+  const bars = $derived.by(() => {
+    const step = Math.max(1, Math.ceil((3 * scale) / (10 * SECOND))) * 10 * SECOND;
+    const largest = new Map<number, number>();
+    for (const { time, amount } of activity) {
+      if (time < bottom - step || time > top) continue;
+      const start = Math.floor(time / step) * step;
+      largest.set(start, Math.max(amount, largest.get(start) ?? 0));
+    }
+    let path = "";
+    for (const [start, amount] of largest) {
+      // By the root, or a person far away would be too narrow to see next to a car.
+      const width = Math.max(2, BAR * Math.min(1, Math.sqrt(amount / FULL)));
+      const length = step / scale;
+      const gap = Math.min(1, length / 4);
+      path += `M0 ${y(start + step) + gap / 2}h${width}v${length - gap}h${-width}z`;
+    }
+    return path;
+  });
 
   const ticks = $derived.by(() => {
     const [step, parts] = steps.find(([step]) => step / scale >= LABEL_SPACE) ?? steps.at(-1)!;
@@ -165,9 +200,18 @@
   {/each}
 
   <div class="track" style:top={`${Math.max(-10, y(now))}px`}></div>
-  {#each visible as span (span.start)}
+  {#each place(spans) as span (span.start)}
     <div class="span" style:translate={`0 ${span.from}px`} style:height={`${span.height}px`}></div>
   {/each}
+  {#each place(joinedMotion) as span (span.start)}
+    <div
+      class="span motion"
+      style:translate={`0 ${span.from}px`}
+      style:height={`${span.height}px`}
+    ></div>
+  {/each}
+
+  <svg class="bars" width={BAR} {height} aria-hidden="true"><path d={bars} /></svg>
 
   {#if hover !== undefined}
     <div class="hover" style:translate={`0 ${hover}px`}>
@@ -252,6 +296,15 @@
 
   .span {
     background: var(--recorded);
+  }
+
+  .motion {
+    background: var(--motion);
+  }
+
+  .bars {
+    left: calc(var(--ruler) + 1rem);
+    fill: var(--motion);
   }
 
   .line,

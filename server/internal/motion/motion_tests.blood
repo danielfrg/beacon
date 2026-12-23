@@ -1,0 +1,124 @@
+namespace beacon.motion
+
+/// A gray room, with something brighter in it that is `width` by 6 pixels.
+fn room(brightness: u8, x: u64, width: u64) -> Vec<u8> {
+    let frame: Vec<u8> = []
+    for i in 0..WIDTH * HEIGHT {
+        let (across, down) = (i % WIDTH, i / WIDTH)
+        let is_thing = across >= x && across < x + width && down >= 90 && down < 96
+        frame.push(if is_thing { brightness + 60 } else { brightness })
+    }
+    frame
+}
+
+/// A detector that knows the empty room.
+fn ready(ignore: [Area]) -> Detector {
+    let d = Detector.new(ignore)
+    for _ in 0..20 { let _ = d.moving(room(100, 0, 0)) }
+    d
+}
+
+test "something small that moves is found" {
+    let d = ready([])
+    assert d.moving(room(100, 0, 0)) == 0
+    for x in 0..10 { assert d.moving(room(100, 50 + x * 8, 8)) > 0 }
+    assert d.moving(room(100, 0, 0)) == 0
+}
+
+test "less than that is noise" {
+    let d = ready([])
+    assert d.moving(room(100, 50, 3)) == 0
+}
+
+test "the amount is the part of the picture that moves" {
+    let d = ready([])
+    // 48 and 480 of 57,600 pixels.
+    assert d.moving(room(100, 50, 8)) == 8
+    assert d.moving(room(100, 150, 80)) == 83
+}
+
+test "what stays becomes part of the room" {
+    let d = ready([])
+    assert d.moving(room(100, 50, 8)) > 0
+    for _ in 0..60 { let _ = d.moving(room(100, 50, 8)) }
+    assert d.moving(room(100, 50, 8)) == 0
+}
+
+test "the light isn't motion" {
+    let d = ready([])
+    assert d.moving(room(150, 0, 0)) == 0
+    // Also not while something moves: that is still found.
+    assert d.moving(room(150, 50, 8)) > 0
+}
+
+test "a whole new picture is learned first" {
+    let d = ready([])
+    let stripes: Vec<u8> = []
+    for i in 0..WIDTH * HEIGHT { stripes.push(if i % 3 == 0 { 0 } else { (i % 3 * 90).to_u8() }) }
+    for _ in 0..30 { assert d.moving(stripes) == 0 }
+}
+
+test "areas can be ignored" {
+    let d = ready([Area { left: 0, top: 40, right: 30, bottom: 60 }])
+    assert d.moving(room(100, 50, 8)) == 0
+    assert d.moving(room(100, 150, 8)) > 0
+}
+
+/// The motion in frames 200 ms apart, with an `x` for each that moves.
+fn track(frames: str) -> Vec<Motion> {
+    let t = Tracker {}
+    let found: Vec<Motion> = []
+    let now = 0i64
+    for c in frames.chars() {
+        if t.add(c == 'x', now) is .Some(motion) { found.push(motion) }
+        now += 200
+    }
+    if t.finish() is .Some(motion) { found.push(motion) }
+    found
+}
+
+test "motion is from the first to the last frame that moves" {
+    assert track("..xxx.x..") == [Motion { start: 400, end: 1200 }]
+    assert track(".........") == []
+}
+
+test "a flicker isn't motion" {
+    assert track("..xx.....") == []
+    assert track("x.......x.......x.......x") == []
+}
+
+test "motion goes on after a pause, but not after a long one" {
+    let pause = ".".repeat(20)
+    assert track("xxx${pause}x") == [Motion { start: 0, end: 4600 }]
+    assert track("xxx$pause${pause}xxx") == [Motion { start: 0, end: 400 }, Motion { start: 8600, end: 9000 }]
+}
+
+test "long motion is reported in pieces" {
+    let pieces = track("x".repeat(500))
+    assert pieces == [Motion { start: 0, end: 60_000 }, Motion { start: 60_200, end: 99_800 }]
+}
+
+/// What a meter says about frames 200 ms apart, given how much moves in each.
+fn measure(amounts: [u64], start: i64) -> Vec<Activity> {
+    let m = Meter {}
+    let found: Vec<Activity> = []
+    let now = start
+    for amount in amounts {
+        if m.add(amount, now) is .Some(activity) { found.push(activity) }
+        now += 200
+    }
+    if m.finish() is .Some(activity) { found.push(activity) }
+    found
+}
+
+test "every ten seconds have the most that moved in them" {
+    assert measure([0, 5, 9, 7, 0], 21_000) == [Activity { time: 20_000, amount: 9 }]
+    assert measure([5, 6, 7, 3, 2, 1], 29_400) == [
+        Activity { time: 20_000, amount: 7 }, Activity { time: 30_000, amount: 3 },
+    ]
+}
+
+test "nothing and flickers have no amount" {
+    assert measure([0, 0, 0, 0], 21_000) == []
+    assert measure([0, 900, 900, 0], 21_000) == []
+}

@@ -14,4 +14,10 @@ pub struct Camera {
 pub struct Source {
     camera: Camera,
     url: str,
+    /// The same video, but smaller. `.None` when the camera has none.
+    small_url: Option<str>,
+    /// Whether its sound is passed on and recorded.
+    sound: bool,
+    /// Where motion doesn't count.
+    ignore_motion: Vec<beacon.motion.Area>,
 }

@@ -20,18 +20,17 @@ export async function playLive(video: HTMLVideoElement, url: string, signal: Abo
     video.src = address;
     await event(source, "sourceopen", signal);
 
-    // The header says what kind of H.264 this is, and it arrives first.
+    // The header says what is in the video, and it arrives first.
     let chunk = await read(reader);
-    let codec = chunk && codecOf(chunk);
-    while (chunk && !codec && chunk.length < 65536) {
+    while (chunk && !hasHeader(chunk) && chunk.length < 65536) {
       const more = await read(reader);
       if (!more) return;
       chunk = join(chunk, more);
-      codec = codecOf(chunk);
     }
-    if (!chunk || !codec) return;
+    const codecs = chunk && codecsOf(chunk);
+    if (!chunk || !codecs) return;
 
-    const buffer = source.addSourceBuffer(`video/mp4; codecs="${codec}"`);
+    const buffer = source.addSourceBuffer(`video/mp4; codecs="${codecs}"`);
     while (chunk) {
       buffer.appendBuffer(chunk);
       await event(buffer, "updateend", signal);
@@ -55,28 +54,41 @@ async function read(reader: ReadableStreamDefaultReader<Uint8Array<ArrayBuffer>>
 async function keepUp(video: HTMLVideoElement, buffer: SourceBuffer, signal: AbortSignal) {
   const { buffered } = buffer;
   if (buffered.length === 0) return;
-  const start = buffered.start(0);
+  // When something was lost there is a hole, and only what comes after it plays on.
+  const start = buffered.start(buffered.length - 1);
   const end = buffered.end(buffered.length - 1);
   // Wait for enough to start with.
   if (video.currentTime < start && end - start < START_LAG) return;
   if (video.currentTime < start || end - video.currentTime > MAX_LAG) {
     video.currentTime = Math.max(start, end - START_LAG);
   }
-  if (video.currentTime - start > KEEP * 2) {
+  if (video.currentTime - buffered.start(0) > KEEP * 2) {
     buffer.remove(0, video.currentTime - KEEP);
     await event(buffer, "updateend", signal);
   }
 }
 
-/** The codec in the `avcC` box, as browsers want it: `avc1.4d4032`. */
-function codecOf(bytes: Uint8Array): string | undefined {
-  const [a, v, c, C] = [0x61, 0x76, 0x63, 0x43];
-  const at = bytes.findIndex(
-    (b, i) => b === a && bytes[i + 1] === v && bytes[i + 2] === c && bytes[i + 3] === C,
-  );
-  if (at < 0 || bytes.length < at + 8) return;
-  const profile = bytes.slice(at + 5, at + 8);
-  return "avc1." + [...profile].map((b) => b.toString(16).padStart(2, "0")).join("");
+/** Whether the header is there in full: the boxes `ftyp` and `moov`, which start with their size. */
+function hasHeader(bytes: Uint8Array<ArrayBuffer>): boolean {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  if (bytes.length < 8) return false;
+  const moov = view.getUint32(0);
+  return bytes.length >= moov + 8 && bytes.length >= moov + view.getUint32(moov);
+}
+
+/** The codecs in the header, as browsers want them: `avc1.4d4032,mp4a.40.2`. */
+function codecsOf(header: Uint8Array): string | undefined {
+  const avcC = find(header, "avcC");
+  if (avcC < 0 || header.length < avcC + 8) return;
+  const profile = header.slice(avcC + 5, avcC + 8);
+  const video = "avc1." + [...profile].map((b) => b.toString(16).padStart(2, "0")).join("");
+  // The sound is always AAC.
+  return find(header, "mp4a") < 0 ? video : `${video},mp4a.40.2`;
+}
+
+/** Where the box `name` is, or -1. */
+function find(bytes: Uint8Array, name: string): number {
+  return bytes.findIndex((_, i) => [...name].every((c, j) => bytes[i + j] === c.charCodeAt(0)));
 }
 
 function join(a: Uint8Array, b: Uint8Array): Uint8Array<ArrayBuffer> {

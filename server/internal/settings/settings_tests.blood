@@ -94,3 +94,31 @@ test "a camera can have its own limits for recordings" {
         assert load_from([FILE], camera_with(bad)).is_err()
     }
 }
+
+test "a camera has sound unless it is turned off" {
+    let camera = "[[cameras]]\nid = \"a\"\nurl = \"rtsp://192.0.2.10/\"\n"
+    assert load_from([FILE], camera)?.cameras[0].sound
+    assert !load_from([FILE], "${camera}sound = false")?.cameras[0].sound
+    assert load_from([FILE], "${camera}sound = \"no\"").is_err()
+}
+
+test "a camera can have a small video, and areas where motion doesn't count" {
+    let camera = "[[cameras]]\nid = \"a\"\nurl = \"rtsp://192.0.2.10/\"\n"
+    let plain = load_from([FILE], camera)?
+    assert plain.cameras[0].small_url is .None
+    assert plain.cameras[0].ignore_motion.is_empty()
+
+    let more = "small_url = \"rtsp://{HOST}/small\"\nignore_motion = [{ left = 65, bottom = 10 }, { top = 90 }]"
+    let settings = load_from([FILE, ("HOST", "192.0.2.10")], "$camera$more")?
+    assert settings.cameras[0].small_url == .Some("rtsp://192.0.2.10/small")
+    assert settings.cameras[0].ignore_motion == [
+        beacon.motion.Area { left: 65, top: 0, right: 100, bottom: 10 },
+        beacon.motion.Area { left: 0, top: 90, right: 100, bottom: 100 },
+    ]
+    for bad in [
+        "small_url = \"file:///etc/passwd\"", "ignore_motion = 3", "ignore_motion = [{ left = 101 }]",
+        "ignore_motion = [{ left = 50, right = 50 }]",
+    ] {
+        assert load_from([FILE], "$camera$bad").is_err()
+    }
+}

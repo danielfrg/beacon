@@ -11,6 +11,22 @@ pub fn index(id: str) -> Vec<beacon.recordings.Clip>
     beacon.services.Recordings.clips(id)
 }
 
+/// When something moved in front of a camera, oldest first.
+pub fn motion(id: str) -> Vec<beacon.motion.Motion>
+    needs { beacon.services.Cameras, beacon.services.Recordings }
+    fails { std.NotFound } {
+    let _ = beacon.services.Cameras.get(id)?
+    beacon.services.Recordings.motion(id)
+}
+
+/// How much moved in front of a camera on one day, oldest first.
+pub fn activity(id: str, day: str) -> Vec<beacon.motion.Activity>
+    needs { beacon.services.Cameras, beacon.services.Recordings }
+    fails { std.NotFound } {
+    let _ = beacon.services.Cameras.get(id)?
+    beacon.services.Recordings.activity(id, day)?
+}
+
 /// The piece of a recording the `Range` header asks for, or the start of it.
 pub fn show(id: str, file: str, req: http.Request) -> http.Response
     needs { beacon.services.Cameras, beacon.services.Recordings, std.sys.Fs }

@@ -1,0 +1,46 @@
+namespace beacon.motion
+
+/// A stretch of time something moved in. Times are milliseconds since 1970.
+@derive(std.Json, Copy, Eq, Show)
+pub struct Motion { start: i64, end: i64 }
+
+/// How many frames something has to move in. A flicker takes less.
+const MIN_FRAMES: u64 = 3
+/// How long it can seem still during those.
+const MAX_FLICKER: i64 = 1000
+/// How long it can seem still after that. People stop for a moment.
+const MAX_STILL: i64 = 5000
+/// Longer motion is reported in pieces, so that it can be seen while it goes on and a crash loses
+/// little of it.
+const MAX_LENGTH: i64 = 60_000
+
+/// Turns frames with and without motion into stretches of time.
+@derive(Copy)
+pub struct Tracker {
+    current: Option<Motion> = .None,
+    frames: u64 = 0,
+}
+
+/// Takes the next frame, from the time `now`. Returns the motion that is over by then.
+pub fn Tracker.add(mut t: Tracker, is_moving: bool, now: i64) -> Option<Motion> {
+    let done: Option<Motion> = .None
+    if t.current is .Some(motion) {
+        let patience = if t.frames >= MIN_FRAMES { MAX_STILL } else { MAX_FLICKER }
+        if now - motion.end > patience || now - motion.start > MAX_LENGTH { done = t.finish() }
+    }
+    if is_moving {
+        let start = if t.current is .Some(motion) { motion.start } else { now }
+        t.current = .Some(Motion { start, end: now })
+        t.frames += 1
+    }
+    done
+}
+
+/// Ends the motion there is now, and returns it unless it was a flicker.
+pub fn Tracker.finish(mut t: Tracker) -> Option<Motion> {
+    let motion = t.current
+    let is_real = t.frames >= MIN_FRAMES
+    t.current = .None
+    t.frames = 0
+    if is_real { motion } else { .None }
+}

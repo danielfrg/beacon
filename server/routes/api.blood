@@ -15,6 +15,16 @@ pub service Api {
     @http.get(path: "/cameras/{id}/recordings")
     fn recordings(id: str) -> Vec<beacon.recordings.Clip> fails { std.NotFound }
 
+    /// When something moved, oldest first, as far back as there are recordings. Motion that goes on
+    /// is there within a minute.
+    @http.get(path: "/cameras/{id}/motion")
+    fn motion(id: str) -> Vec<beacon.motion.Motion> fails { std.NotFound }
+
+    /// How much moved on a day in UTC, like `2026-01-31`: an amount for each ten seconds in which
+    /// something did, oldest first.
+    @http.get(path: "/cameras/{id}/activity/{day}")
+    fn activity(id: str, day: str) -> Vec<beacon.motion.Activity> fails { std.NotFound }
+
     /// A recording, as an MP4. Needs a `Range` header, and can send less than it asks for.
     @http.get(path: "/cameras/{id}/recordings/{file}")
     @http.request(req)

@@ -1,0 +1,39 @@
+namespace beacon.motion
+
+/// How long the times are that an amount is kept for, in milliseconds.
+pub const STEP: i64 = 10_000
+
+/// The most that moved at once in the ten seconds from `time`, in milliseconds since 1970. `amount`
+/// is in hundredths of a percent of the picture.
+@derive(std.Json, Copy, Eq, Show)
+pub struct Activity { time: i64, amount: u64 }
+
+/// Turns how much moves in each frame into an amount for every ten seconds.
+@derive(Copy)
+pub struct Meter {
+    time: i64 = 0,
+    largest: u64 = 0,
+    frames: u64 = 0,
+}
+
+/// Takes the next frame, from the time `now`. Returns the ten seconds that are over by then, if
+/// something moved in them.
+pub fn Meter.add(mut m: Meter, amount: u64, now: i64) -> Option<Activity> {
+    let time = now - now % STEP
+    let done = if time == m.time { .None } else { m.finish() }
+    m.time = time
+    if amount > 0 {
+        m.frames += 1
+        m.largest = std.num.max(m.largest, amount)
+    }
+    done
+}
+
+/// Ends the ten seconds there are now, and returns them unless nothing moved, or it was a flicker.
+pub fn Meter.finish(mut m: Meter) -> Option<Activity> {
+    let activity = Activity { time: m.time, amount: m.largest }
+    let is_real = m.frames >= MIN_FRAMES
+    m.largest = 0
+    m.frames = 0
+    if is_real { .Some(activity) } else { .None }
+}

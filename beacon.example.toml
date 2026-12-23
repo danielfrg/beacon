@@ -7,6 +7,13 @@
 id = "front_door"      # letters, digits, - and _: names the camera in URLs
 name = "Front door"
 url = "rtsp://{BEACON_CAMERA_USER}:{BEACON_CAMERA_PASSWORD}@192.0.2.10:554/stream"
+# Optional: the camera's second, smaller stream. Motion is looked for in it, for much less work.
+small_url = "rtsp://{BEACON_CAMERA_USER}:{BEACON_CAMERA_PASSWORD}@192.0.2.10:554/small"
+# Optional: leaves its sound out, live and in recordings. Also needed when the sound isn't AAC, the
+# only kind that works, as the video doesn't start then.
+sound = false
+# Optional: where motion doesn't count, in percent of the picture, like a clock the camera draws.
+ignore_motion = [{ left = 65, top = 0, right = 100, bottom = 10 }]
 
 [[cameras]]
 id = "garden"
@@ -14,7 +21,7 @@ name = "Garden"
 url = "rtsp://{BEACON_CAMERA_USER}:{BEACON_CAMERA_PASSWORD}@192.0.2.11:554/stream"
 recordings = { keep_days = 3, max_gb = 50 }  # optional, either or both: limits for this camera only
 
-# Records every camera, all the time. Without this section nothing is recorded. A camera can easily
+# Records every camera, all the time, and looks for motion. Without this section nothing is recorded. A camera can easily
 # fill 40 GB a day, so recordings are deleted when they are too old, and the oldest ones when they take
 # too much space. Recordings are checked every minute, so they can take a little more for a moment.
 [recordings]

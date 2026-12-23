@@ -20,15 +20,22 @@ the server with Inertia; the others use the JSON API. Both are defined in `serve
 4. [x] A web client for the made-up cameras: Svelte pages rendered with Inertia, next to the JSON API
    for other clients.
 5. [x] Real cameras, from a configuration file, with a picture about every second.
-6. [x] Live video, as fragmented MP4 over HTTP, without sound for now.
+6. [x] Live video, as fragmented MP4 over HTTP, with sound.
 7. [x] Recording, all the time, with limits on age and size.
 8. [x] Watching the recordings: a history page for each camera, with a timeline.
 
-After that, in an order still to be decided: object detection, deployment, the iOS client.
+9. [x] Motion, without a model: found in the camera's small stream, kept next to the recordings and
+   shown on the timeline, with bars for how much moved.
+10. [ ] The model, in a small program of its own, so that recording goes on when it hangs. The same
+    model Frigate uses, SSDLite MobileDet: the CPU version while developing, the Coral version later.
+11. [ ] Following objects from frame to frame, and keeping each as an event with a picture.
+12. [ ] Events in the web client: on the timeline, and as a list.
+
+After that, in an order still to be decided: deployment, the iOS client.
 
 ## Open questions
 
 Beacon runs `ffmpeg` for video. Blood has no packages for WebRTC, nor for running detection models.
 
 - **Live view:** is about a second of delay good enough, or do we need WebRTC?
-- **Detection:** what runs the model, and on which hardware?
+- **Detection:** does Blood work with TensorFlow Lite's C library, and that with the Coral?

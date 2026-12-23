@@ -27,6 +27,12 @@ pub layer ApiHandlers: beacon.routes.Api
     fn recordings(id: str) -> Vec<beacon.recordings.Clip> fails { std.NotFound } {
         beacon.handlers.api.recordings.index(id)?
     }
+    fn motion(id: str) -> Vec<beacon.motion.Motion> fails { std.NotFound } {
+        beacon.handlers.api.recordings.motion(id)?
+    }
+    fn activity(id: str, day: str) -> Vec<beacon.motion.Activity> fails { std.NotFound } {
+        beacon.handlers.api.recordings.activity(id, day)?
+    }
     fn recording(id: str, file: str, req: http.Request) -> http.Response fails { std.NotFound } {
         beacon.handlers.api.recordings.show(id, file, req)?
     }
@@ -66,6 +72,9 @@ pub fn run(settings: beacon.settings.Settings)
         for i in 0..settings.cameras.len() {
             workers.push_linear(fork { beacon.workers.pictures.watch(settings.cameras[i]) })
             workers.push_linear(fork { beacon.workers.videos.watch(settings.cameras[i], settings.recordings, handle) })
+            workers.push_linear(fork {
+                if settings.recordings is .Some(r) { beacon.workers.motion.watch(settings.cameras[i], r) }
+            })
         }
         workers.push_linear(fork {
             if settings.recordings is .Some(r) { beacon.workers.recordings.clean(r) }

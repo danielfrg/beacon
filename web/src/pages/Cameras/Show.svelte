@@ -2,6 +2,7 @@
   import { Link } from "@inertiajs/svelte";
   import Layout from "../../components/Layout.svelte";
   import Live from "../../components/Live.svelte";
+  import SoundButton from "../../components/SoundButton.svelte";
   import type { Camera } from "../../lib/types";
 
   let { camera }: { camera: Camera } = $props();
@@ -20,15 +21,25 @@
     </nav>
   {/snippet}
 
-  <div class="picture"><Live {camera} /></div>
+  <div class="picture">
+    <Live {camera} />
+    <div class="sound"><SoundButton /></div>
+  </div>
 </Layout>
 
 <style>
   .picture {
+    position: relative;
     /* As large as fits below the header. */
     max-width: calc((100dvh - var(--header) - 2 * var(--edge)) * 16 / 9);
     margin-inline: auto;
     overflow: hidden;
     border-radius: var(--radius);
+  }
+
+  .sound {
+    position: absolute;
+    right: 0.75rem;
+    bottom: 0.75rem;
   }
 </style>

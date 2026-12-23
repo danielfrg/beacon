@@ -1,6 +1,7 @@
 <script lang="ts">
   // A camera's live video. Its pictures show until the video starts, and whenever it can't.
   import { playLive } from "../lib/live";
+  import { sound } from "../lib/sound.svelte";
   import type { Camera } from "../lib/types";
   import View from "./View.svelte";
 
@@ -44,7 +45,7 @@
   <video
     bind:this={video}
     class={{ playing }}
-    muted
+    muted={!sound.on}
     autoplay
     playsinline
     onplaying={() => (playing = true)}

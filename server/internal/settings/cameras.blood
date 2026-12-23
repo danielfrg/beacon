@@ -10,11 +10,42 @@ fn parse_cameras(doc: toml.Value) -> Vec<beacon.cameras.Source> needs { std.sys.
             if other.camera.id == id { fail Invalid { message: "two cameras have the id $id" } }
         }
         let name = entry.get_str("name") ?? id.clone()
-        let url = entry.get_str("url") ?? ""
-        if !url.starts_with("rtsp://") { fail Invalid { message: "the camera $id needs an rtsp:// url" } }
-        sources.push(beacon.cameras.Source { camera: beacon.cameras.Camera { id, name }, url: fill_in(url)? })
+        let url = parse_url(entry, "url", id)? ?? fail Invalid { message: "the camera $id needs an rtsp:// url" }
+        let small_url = parse_url(entry, "small_url", id)?
+        let sound = entry.get_bool("sound") ?? true
+        if entry.get("sound") is .Some(_) && entry.get_bool("sound") is .None {
+            fail Invalid { message: "sound of $id needs to be true or false" }
+        }
+        let ignore_motion = parse_areas(entry, id)?
+        sources.push(beacon.cameras.Source {
+            camera: beacon.cameras.Camera { id, name }, url, small_url, sound, ignore_motion,
+        })
     }
     sources
+}
+
+/// The address `name` is set to. `.None` when it isn't set.
+fn parse_url(entry: toml.Value, name: str, id: str) -> Option<str> needs { std.sys.Env } fails { Invalid } {
+    if entry.get(name) is .None { return .None }
+    let url = entry.get_str(name) ?? ""
+    if !url.starts_with("rtsp://") { fail Invalid { message: "the $name of $id has to start with rtsp://" } }
+    .Some(fill_in(url)?)
+}
+
+/// Reads `ignore_motion`, the areas where motion doesn't count.
+fn parse_areas(entry: toml.Value, id: str) -> Vec<beacon.motion.Area> fails { Invalid } {
+    let areas: Vec<beacon.motion.Area> = []
+    if entry.get("ignore_motion") is .None { return areas }
+    let list = entry.get_array("ignore_motion") ?? fail Invalid { message: "ignore_motion of $id needs to be a list" }
+    for item in list {
+        let left = parse_whole(item, "left", 0, 100)? ?? 0
+        let top = parse_whole(item, "top", 0, 100)? ?? 0
+        let right = parse_whole(item, "right", 0, 100)? ?? 100
+        let bottom = parse_whole(item, "bottom", 0, 100)? ?? 100
+        if left >= right || top >= bottom { fail Invalid { message: "an area in ignore_motion of $id is empty" } }
+        areas.push(beacon.motion.Area { left, top, right, bottom })
+    }
+    areas
 }
 
 fn is_id(text: str) -> bool {

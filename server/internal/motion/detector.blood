@@ -1,0 +1,125 @@
+/// Finds motion in a camera's video: what differs from what the camera usually sees. It doesn't know
+/// what moves.
+namespace beacon.motion
+
+/// The size of the frames, whatever the shape of the camera's picture. Larger ones cost more, and
+/// smaller ones miss small animals.
+pub const WIDTH: u64 = 320
+pub const HEIGHT: u64 = 180
+/// Frames a second.
+pub const FPS: u64 = 5
+
+/// How much brighter or darker, of 255, a pixel has to be to count as changed.
+const MIN_CHANGE: i32 = 25
+/// How many changed pixels have to touch each other. Noise gives less.
+const MIN_PIXELS: u64 = 25
+/// How many frames it takes to learn what the camera usually sees.
+const LEARNING: u64 = 10
+
+/// A part of the picture, in percent from its left and its top.
+@derive(Copy, Eq, Show)
+pub struct Area { left: u64, top: u64, right: u64, bottom: u64 }
+
+/// Looks for motion in the frames of one camera. Its memory never grows.
+pub struct Detector {
+    /// The pixels to leave out.
+    ignored: Vec<bool>,
+    /// What the camera usually sees: brightness times 256, to learn in small steps.
+    background: Vec<i32>,
+    changed: Vec<bool>,
+    /// Pixels to visit while measuring something that changed.
+    waiting: Vec<u64>,
+    frames: u64,
+}
+
+pub fn Detector.new(ignore: [Area]) -> Detector {
+    let ignored: Vec<bool> = []
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let (across, down) = (x * 100 / WIDTH, y * 100 / HEIGHT)
+            let is_ignored = false
+            for a in ignore {
+                if across >= a.left && across < a.right && down >= a.top && down < a.bottom { is_ignored = true }
+            }
+            ignored.push(is_ignored)
+        }
+    }
+    Detector { ignored, background: [], changed: [], waiting: [], frames: 0 }
+}
+
+/// How much moves in `frame`, the brightness of each pixel, compared to the ones before: in hundredths
+/// of a percent of the picture, and 0 when nothing does.
+pub fn Detector.moving(mut d: Detector, frame: [u8]) -> u64 {
+    if d.frames == 0 {
+        d.background.clear()
+        for pixel in frame { d.background.push(pixel.to_i32() * 256) }
+    }
+    let changes = d.compare(frame)
+    // A light went on, or the camera changed to night vision. Learn everything again.
+    if changes > WIDTH * HEIGHT / 2 {
+        d.frames = 0
+        return 0
+    }
+    let pixels = if d.frames >= LEARNING { d.pixels() } else { 0 }
+
+    // What stays becomes part of the background, after some seconds.
+    let speed: i32 = if d.frames < LEARNING { 4 } else { 32 }
+    for i in 0..frame.len() { d.background[i] += (frame[i].to_i32() * 256 - d.background[i]) / speed }
+    d.frames += 1
+    pixels * 10_000 / (WIDTH * HEIGHT)
+}
+
+/// Marks the pixels that changed, and returns how many.
+fn Detector.compare(mut d: Detector, frame: [u8]) -> u64 {
+    let shift = d.shift(frame)
+    d.changed.clear()
+    let count = 0u64
+    for i in 0..frame.len() {
+        let change = frame[i].to_i32() - d.background[i] / 256 - shift
+        let is_changed = !d.ignored[i] && (change > MIN_CHANGE || change < 0 - MIN_CHANGE)
+        if is_changed { count += 1 }
+        d.changed.push(is_changed)
+    }
+    count
+}
+
+/// How much brighter the picture is as a whole: the change half of the pixels are below. Cameras
+/// adjust to the light all the time, and that isn't motion.
+fn Detector.shift(d: Detector, frame: [u8]) -> i32 {
+    let counts: Vec<u64> = []
+    for _ in 0..511 { counts.push(0) }
+    for i in 0..frame.len() { counts[(frame[i].to_i32() - d.background[i] / 256 + 255).to_u64()] += 1 }
+    let below = 0u64
+    for i in 0..511 {
+        below += counts[i]
+        if below * 2 >= frame.len() { return i.to_i32() - 255 }
+    }
+    0
+}
+
+/// How many pixels the things that changed have, without the noise. Uses up the marks.
+fn Detector.pixels(mut d: Detector) -> u64 {
+    let total = 0u64
+    for start in 0..d.changed.len() {
+        if !d.changed[start] { continue }
+        d.changed[start] = false
+        d.waiting.push(start)
+        let pixels = 0u64
+        while (try d.waiting.pop()) is .Ok(at) {
+            pixels += 1
+            let (x, y) = (at % WIDTH, at / WIDTH)
+            // The pixels around it that changed too.
+            for near_y in std.u64.saturating_sub(y, 1)..std.num.min(y + 2, HEIGHT) {
+                for near_x in std.u64.saturating_sub(x, 1)..std.num.min(x + 2, WIDTH) {
+                    let near = near_y * WIDTH + near_x
+                    if d.changed[near] {
+                        d.changed[near] = false
+                        d.waiting.push(near)
+                    }
+                }
+            }
+        }
+        if pixels >= MIN_PIXELS { total += pixels }
+    }
+    total
+}

@@ -18,8 +18,10 @@
   --accent-line: light-dark(#a87400, #e5bb56);
   --accent-tint: light-dark(#fdf3d9, #28251c);
   /* Where there is video to watch. */
-  --recorded: light-dark(#4fb356, #6ac86f);
-  --recorded-track: light-dark(#e6efe6, #1d251e);
+  --recorded: light-dark(#b5dfb8, #2f5a33);
+  --recorded-track: light-dark(#ececec, #1f1f1f);
+  /* Where something moved in it. */
+  --motion: light-dark(#2c9a35, #7be081);
 
   --edge: 0.75rem;
   --header: 3rem;

@@ -19,6 +19,10 @@ layer TestRecordings: beacon.services.Recordings {
     fn clips(_camera: str) -> Vec<beacon.recordings.Clip> {
         [beacon.recordings.Clip { file: "2026-01-05T10-00-00.mp4", start: 1000, end: 2000 }]
     }
+    fn motion(_camera: str) -> Vec<beacon.motion.Motion> { [beacon.motion.Motion { start: 1200, end: 1500 }] }
+    fn activity(_camera: str, day: str) -> Vec<beacon.motion.Activity> fails { std.NotFound } {
+        if day == "2026-01-05" { [beacon.motion.Activity { time: 10_000, amount: 83 }] } else { fail std.NotFound {} }
+    }
     fn path(_camera: str, file: str) -> str fails { std.NotFound } {
         if file == "2026-01-05T10-00-00.mp4" { "/rec.mp4" } else { fail std.NotFound {} }
     }
@@ -159,6 +163,22 @@ test "recordings are listed, and sent in pieces" {
         assert http.call(.Get, url).status == 400
         assert http.call(.Get, "/api/cameras/porch/recordings/other.mp4", "Range: bytes=0-\r\n").status == 404
         assert http.call(.Get, "/api/cameras/attic/recordings/2026-01-05T10-00-00.mp4").status == 404
+    }
+}
+
+test "motion is listed" {
+    provide { TestApp } {
+        assert http.call(.Get, "/api/cameras/porch/motion").body == .Text(r#"[{"start":1200,"end":1500}]"#)
+        assert http.call(.Get, "/api/cameras/attic/motion").status == 404
+    }
+}
+
+test "how much moved is listed for a day" {
+    provide { TestApp } {
+        let res = http.call(.Get, "/api/cameras/porch/activity/2026-01-05")
+        assert res.body == .Text(r#"[{"time":10000,"amount":83}]"#)
+        assert http.call(.Get, "/api/cameras/porch/activity/monday").status == 404
+        assert http.call(.Get, "/api/cameras/attic/activity/2026-01-05").status == 404
     }
 }
 

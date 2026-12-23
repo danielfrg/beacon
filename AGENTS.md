@@ -5,7 +5,7 @@ Beacon is a NVR server and app written in Blood.
 It is at the very beginning: the server reads pictures from the cameras in `beacon.toml`
 (see `beacon.example.toml`) with `ffmpeg`, about one a second, and
 passes their live video on while somebody watches. With `[recordings]` in that file it also records
-them, a file for each minute, which the history page plays back. See [PLAN.md](PLAN.md) for what comes next.
+them, a file for each minute, which the history page plays back, and keeps when something moved. See [PLAN.md](PLAN.md) for what comes next.
 
 Designed to replace Frigate which souce can be found in `~/code/frigate`.
 

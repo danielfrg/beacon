@@ -3,12 +3,20 @@
   import Choice from "../../components/Choice.svelte";
   import Layout from "../../components/Layout.svelte";
   import Player from "../../components/Player.svelte";
+  import SoundButton from "../../components/SoundButton.svelte";
   import Timeline from "../../components/Timeline.svelte";
   import View from "../../components/View.svelte";
   import Zoom from "../../components/Zoom.svelte";
-  import { loadClips, nearest, spansOf } from "../../lib/recordings";
+  import {
+    daysBetween,
+    loadActivity,
+    loadClips,
+    loadMotion,
+    nearest,
+    spansOf,
+  } from "../../lib/recordings";
   import { dayOf, formatDay, formatTime, onDay } from "../../lib/time";
-  import type { Camera, Clip } from "../../lib/types";
+  import type { Activity, Camera, Clip, Motion } from "../../lib/types";
 
   let { camera, cameras }: { camera: Camera; cameras: Camera[] } = $props();
 
@@ -17,6 +25,8 @@
   const [CLOSEST, FARTHEST] = [100, 120_000];
 
   let clips = $state.raw<Clip[]>([]);
+  let motion = $state.raw<Motion[]>([]);
+  let activity = $state.raw<Activity[]>([]);
   let status = $state<"loading" | "failed" | "ready">("loading");
   let now = $state(Date.now());
   // Changing cameras stays at the same moment.
@@ -37,12 +47,16 @@
     const stop = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     clips = [];
+    motion = [];
     status = "loading";
 
     // A new clip is ready every minute.
     async function refresh() {
       try {
-        clips = await loadClips(id, stop.signal);
+        [clips, motion] = await Promise.all([
+          loadClips(id, stop.signal),
+          loadMotion(id, stop.signal),
+        ]);
         status = "ready";
       } catch {
         if (stop.signal.aborted) return;
@@ -52,6 +66,51 @@
     }
 
     refresh();
+    return () => {
+      stop.abort();
+      clearTimeout(timer);
+    };
+  });
+
+  /** The days on the timeline, however tall the window is. As text, so it only changes with them. */
+  const days = $derived(
+    daysBetween(at - 2000 * scale, Math.min(now, at + 1000 * scale)).join(" "),
+  );
+  /** Days that are over, and don't have to be loaded again while they are on the timeline. */
+  let complete = new Map<string, Activity[]>();
+
+  $effect(() => {
+    camera.id;
+    complete = new Map();
+    activity = [];
+  });
+
+  $effect(() => {
+    const { id } = camera;
+    const wanted = days.split(" ");
+    const stop = new AbortController();
+
+    async function refresh() {
+      // The last ten seconds of a day are saved just after it.
+      const [today] = daysBetween(Date.now() - 60_000, Date.now());
+      try {
+        const loaded = await Promise.all(
+          wanted.map(async (day) => ({
+            day,
+            found: complete.get(day) ?? (await loadActivity(id, day, stop.signal)),
+          })),
+        );
+        if (stop.signal.aborted) return;
+        complete = new Map(loaded.filter(({ day }) => day < today!).map((d) => [d.day, d.found]));
+        activity = loaded.flatMap((d) => d.found);
+      } catch {
+        if (stop.signal.aborted) return;
+      }
+      timer = setTimeout(refresh, 15_000);
+    }
+
+    // Moving fast through the days doesn't load each of them.
+    let timer = setTimeout(refresh, 150);
     return () => {
       stop.abort();
       clearTimeout(timer);
@@ -155,7 +214,17 @@
         </label>
         <Zoom bind:value={zoom} />
         <div class="scale">
-          <Timeline {at} {now} {spans} {scale} onscrub={scrub} onscrubend={scrubEnd} onzoom={zoomBy} />
+          <Timeline
+            {at}
+            {now}
+            {spans}
+            {motion}
+            {activity}
+            {scale}
+            onscrub={scrub}
+            onscrubend={scrubEnd}
+            onzoom={zoomBy}
+          />
           <Link class="to-live" href={path} aria-label="Go to live" title="Go to live">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
           </Link>
@@ -201,6 +270,7 @@
           </div>
           <div class="right">
             <Choice label="Speed" options={speeds} bind:value={speed} />
+            <SoundButton />
             <button type="button" aria-label="Full screen" onclick={toggleFullscreen}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />

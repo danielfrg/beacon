@@ -4,7 +4,8 @@ Beacon is a NVR server and app written in Blood.
 
 It is at the very beginning: the server reads pictures from the cameras in `beacon.toml`
 (see `beacon.example.toml`) with `ffmpeg`, about one a second, and
-passes their live video on while somebody watches. See [PLAN.md](PLAN.md) for what comes next.
+passes their live video on while somebody watches. With `[recordings]` in that file it also records
+them, a file for each minute, which the history page plays back. See [PLAN.md](PLAN.md) for what comes next.
 
 Designed to replace Frigate which souce can be found in `~/code/frigate`.
 
@@ -26,7 +27,7 @@ There are two sets of routes over the same services:
 - `routes/web.blood`: pages for the browser, rendered with Inertia (`internal/inertia/`). A handler
   names a Svelte component in `web/src/pages/` and gives it props.
 - `routes/api.blood`: the JSON API, for iOS and other clients. The web client only takes
-  the cameras' pictures and live video from it.
+  the cameras' pictures, live video and recordings from it.
 - `routes/live.blood`: the one API route that streams, because `http.Api` can't.
 
 ## Memory
@@ -43,7 +44,7 @@ Svelte 5, Inertia and TypeScript. In `web/src/`:
 - `lib/`: helpers, and `types.ts`, which mirrors the Blood structs the pages are given
 
 It has its own look: `@ui-sdk/svelte` for behavior and our own CSS, without the shared design system.
-The colors are in `app.css`. Read `web/node_modules/@ui-sdk/svelte/docs/llms.txt` before using ui-sdk.
+The colors are in `app.css`, each with a value for light and for dark: use those, and look at both. Read `web/node_modules/@ui-sdk/svelte/docs/llms.txt` before using ui-sdk.
 
 ## Blood
 

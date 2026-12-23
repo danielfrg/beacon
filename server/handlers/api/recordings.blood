@@ -1,0 +1,56 @@
+namespace beacon.handlers.api.recordings
+
+/// The most of a file sent at once. Players ask for the rest when they need it.
+const MAX_PIECE: u64 = 1_048_576
+
+/// What was recorded of a camera, oldest first.
+pub fn index(id: str) -> Vec<beacon.recordings.Clip>
+    needs { beacon.services.Cameras, beacon.services.Recordings }
+    fails { std.NotFound } {
+    let _ = beacon.services.Cameras.get(id)?
+    beacon.services.Recordings.clips(id)
+}
+
+/// The piece of a recording the `Range` header asks for, or the start of it.
+pub fn show(id: str, file: str, req: http.Request) -> http.Response
+    needs { beacon.services.Cameras, beacon.services.Recordings, std.sys.Fs }
+    fails { std.NotFound } {
+    let _ = beacon.services.Cameras.get(id)?
+    let path = beacon.services.Recordings.path(id, file)?
+    let size = (std.sys.Fs.stat(path) ?? fail std.NotFound {}).len
+    // Players always ask for a piece. Whole files would fill the memory.
+    let range = req.header("Range") ?? return http.Response.status_problem(400)
+    let .Some((from, to)) = parse_range(range, size) else {
+        return http.Response.status(416).with_header("Content-Range", "bytes */$size")
+    }
+    let bytes = read(path, from, to - from) ?? fail std.NotFound {}
+    http.Response.bytes(206, move bytes)
+        .with_content_type("video/mp4")
+        .with_header("Accept-Ranges", "bytes")
+        .with_header("Content-Range", "bytes $from-${to - 1}/$size")
+        .with_header("Cache-Control", "private, max-age=86400")
+}
+
+/// Which bytes of a file of `size` to send: from the first, up to but not including the second.
+/// Understands `bytes=0-99`, `bytes=100-` and `bytes=-100`, the last hundred.
+fn parse_range(range: str, size: u64) -> Option<(u64, u64)> {
+    if !range.starts_with("bytes=") { return .None }
+    let ends = range[6..range.len()].clone().split("-")
+    if ends.len() != 2 { return .None }
+    let first: Option<u64> = try { std.num.parse_u64(ends[0])? }
+    let last: Option<u64> = try { std.num.parse_u64(ends[1])? }
+    let (from, to) = match (first, last) {
+        (.Some(from), .Some(last)) => (from, std.num.min(last, size) + 1),
+        (.Some(from), .None) if ends[1].is_empty() => (from, size),
+        (.None, .Some(count)) if ends[0].is_empty() => (size - std.num.min(count, size), size),
+        _ => return .None,
+    }
+    let end = std.num.min(std.num.min(to, size), std.u64.saturating_add(from, MAX_PIECE))
+    if from >= end { .None } else { .Some((from, end)) }
+}
+
+fn read(path: str, from: u64, count: u64) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move file)
+    std.sys.Fs.read_exact_at(file, from, count)?
+}

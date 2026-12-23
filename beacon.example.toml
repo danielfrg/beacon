@@ -12,3 +12,13 @@ url = "rtsp://{BEACON_CAMERA_USER}:{BEACON_CAMERA_PASSWORD}@192.0.2.10:554/strea
 id = "garden"
 name = "Garden"
 url = "rtsp://{BEACON_CAMERA_USER}:{BEACON_CAMERA_PASSWORD}@192.0.2.11:554/stream"
+recordings = { keep_days = 3, max_gb = 50 }  # optional, either or both: limits for this camera only
+
+# Records every camera, all the time. Without this section nothing is recorded. A camera can easily
+# fill 40 GB a day, so recordings are deleted when they are too old, and the oldest ones when they take
+# too much space. Recordings are checked every minute, so they can take a little more for a moment.
+[recordings]
+dir = "~/Movies/beacon"  # a folder for each camera is made here
+keep_days = 7            # for cameras without their own
+max_gb = 200             # optional: for all cameras together
+free_percent = 20        # past a max_gb, deletes until this much of it is free: here, down to 160 GB

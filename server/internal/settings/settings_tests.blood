@@ -49,3 +49,48 @@ test "a configuration that can't be used is refused" {
     assert load_from([FILE], "[[cameras").is_err()
     assert load_from([("BEACON_CONFIG", "missing.toml")], "").is_err()
 }
+
+test "recordings are off unless they have a folder" {
+    assert load_from([FILE], "")?.recordings is .None
+    assert load_from([FILE], "[recordings]").is_err()
+    assert load_from([FILE], "[recordings]\ndir = \"recordings\"").is_err()
+
+    let .Some(plain) = load_from([FILE], "[recordings]\ndir = \"/media\"")?.recordings else { assert false; return }
+    assert plain.dir == "/media"
+    assert plain.keep_days == 7
+    assert plain.max_bytes is .None
+    assert plain.free_percent == 20
+    assert plain.cameras.is_empty()
+}
+
+test "recordings have limits, and can be in the user's folder" {
+    let config = "[recordings]\ndir = \"~/video\"\nkeep_days = 2\nmax_gb = 5\nfree_percent = 0"
+    let .Some(r) = load_from([FILE, ("HOME", "/home/me")], config)?.recordings else { assert false; return }
+    assert r.dir == "/home/me/video"
+    assert r.keep_days == 2
+    assert r.max_bytes == .Some(5_000_000_000)
+    assert r.free_percent == 0
+
+    for bad in ["keep_days = 0", "max_gb = 0", "max_gb = 0.5", "free_percent = 91", "free_percent = -1"] {
+        assert load_from([FILE], "[recordings]\ndir = \"/media\"\n$bad").is_err()
+    }
+}
+
+/// A configuration with a camera that has `recordings`.
+fn camera_with(recordings: str) -> str {
+    "[[cameras]]\nid = \"a\"\nurl = \"rtsp://192.0.2.10/\"\nrecordings = $recordings\n[recordings]\ndir = \"/media\""
+}
+
+test "a camera can have its own limits for recordings" {
+    let .Some(r) = load_from([FILE], camera_with("{ keep_days = 3, max_gb = 50 }"))?.recordings else { assert false; return }
+    assert r.cameras == [
+        beacon.recordings.CameraLimits { camera: "a", keep_days: .Some(3), max_bytes: .Some(50_000_000_000) },
+    ]
+    // The one that isn't set is the same as for the others.
+    let .Some(r) = load_from([FILE], camera_with("{ max_gb = 50 }"))?.recordings else { assert false; return }
+    assert r.cameras[0].keep_days is .None
+
+    for bad in ["{ keep_days = 0 }", "{ max_gb = 0 }", "3"] {
+        assert load_from([FILE], camera_with(bad)).is_err()
+    }
+}

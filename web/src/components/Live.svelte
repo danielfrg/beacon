@@ -55,7 +55,7 @@
   .live {
     position: relative;
     aspect-ratio: 16 / 9;
-    background: var(--deep);
+    background: var(--screen);
   }
 
   video {

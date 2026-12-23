@@ -1,0 +1,17 @@
+namespace beacon.handlers.history
+
+/// The props of `web/src/pages/Cameras/History.svelte`. It asks the API for the recordings.
+@derive(std.Json)
+struct Show {
+    camera: beacon.cameras.Camera,
+    /// Every camera, to change to another one.
+    cameras: Vec<beacon.cameras.Camera>,
+}
+
+/// The page with one camera's recordings.
+pub fn show(req: http.Request, id: str) -> http.Response
+    needs { beacon.services.Cameras, beacon.inertia.Assets }
+    fails { std.NotFound } {
+    let props = Show { camera: beacon.services.Cameras.get(id)?, cameras: beacon.services.Cameras.list() }
+    beacon.inertia.render(req, "Cameras/History", props)
+}

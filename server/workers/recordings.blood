@@ -1,0 +1,12 @@
+namespace beacon.workers.recordings
+
+/// Deletes recordings that are over the limits, every minute. Runs until the app stops.
+pub fn clean(settings: beacon.recordings.Settings)
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    loop {
+        beacon.recordings.clean(settings) catch {
+            e => std.sys.Stdio.eprintln("can't delete old recordings: $e")
+        }
+        std.tasks.sleep(std.time.seconds(60)) catch { std.tasks.Cancelled {} => return }
+    }
+}

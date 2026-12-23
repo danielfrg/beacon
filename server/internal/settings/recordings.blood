@@ -1,0 +1,55 @@
+namespace beacon.settings
+
+const DEFAULT_KEEP_DAYS: u64 = 7
+const DEFAULT_FREE_PERCENT: u64 = 20
+
+/// Reads the `[recordings]` of a configuration file, and what its cameras have different. Without
+/// it, nothing is recorded.
+fn parse_recordings(doc: toml.Value) -> Option<beacon.recordings.Settings>
+    needs { std.sys.Env } fails { Invalid } {
+    let table = doc.get_table("recordings") ?? return .None
+    let cameras: Vec<beacon.recordings.CameraLimits> = []
+    for camera in doc.get_array("cameras") ?? [] {
+        if camera.get("recordings") is .None { continue }
+        let id = camera.get_str("id") ?? ""
+        let own = camera.get_table("recordings") ?? fail Invalid { message: "the recordings of $id need to be { ... }" }
+        cameras.push(beacon.recordings.CameraLimits {
+            camera: id.clone(), keep_days: parse_keep_days(own)?, max_bytes: parse_max_bytes(own)?,
+        })
+    }
+    .Some(beacon.recordings.Settings {
+        dir: expand_home(table.get_str("dir") ?? "")?,
+        keep_days: parse_keep_days(table)? ?? DEFAULT_KEEP_DAYS,
+        max_bytes: parse_max_bytes(table)?,
+        // Some always has to stay, or the recording being made would go too.
+        free_percent: parse_whole(table, "free_percent", 0, 90)? ?? DEFAULT_FREE_PERCENT,
+        cameras,
+    })
+}
+
+fn parse_keep_days(table: toml.Value) -> Option<u64> fails { Invalid } {
+    parse_whole(table, "keep_days", 1, 36_500)?
+}
+
+fn parse_max_bytes(table: toml.Value) -> Option<u64> fails { Invalid } {
+    let gb = parse_whole(table, "max_gb", 1, 1_000_000)? ?? return .None
+    .Some(gb * 1_000_000_000)
+}
+
+/// The whole number `name` is set to. `.None` when it isn't set.
+fn parse_whole(table: toml.Value, name: str, min: i64, max: i64) -> Option<u64> fails { Invalid } {
+    if table.get(name) is .None { return .None }
+    let number = table.get_int(name) ?? min - 1
+    if number < min || number > max { fail Invalid { message: "$name needs to be a whole number from $min to $max" } }
+    .Some(number.to_u64())
+}
+
+/// The absolute folder `dir` means, where `~` is the user's.
+fn expand_home(dir: str) -> str needs { std.sys.Env } fails { Invalid } {
+    if dir.starts_with("~/") {
+        let home = std.sys.Env.var("HOME") ?? fail Invalid { message: "HOME is not set, and $dir needs it" }
+        return "$home${dir[1..dir.len()]}"
+    }
+    if !dir.starts_with("/") { fail Invalid { message: "recordings need a dir that starts with / or ~/: \"$dir\"" } }
+    dir.clone()
+}

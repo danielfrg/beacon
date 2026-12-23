@@ -2,14 +2,31 @@ namespace beacon.ffmpeg
 
 /// Gives `on_part` the video at `url` as the parts of an MP4, one for each frame, as the camera
 /// encoded it. Ends when `on_part` returns false.
-pub fn video(url: str, on_part: |beacon.video.Part| -> bool) needs { std.sys.Process } fails { Stopped } {
-    let args = [
-        "-c:v", "copy", "-f", "mp4", "-flush_packets", "1",
+///
+/// With `record_to`, also writes it to that folder, a file for each minute. The same `ffmpeg` does
+/// both, so when it can't write the files there is no live video either.
+pub fn video(url: str, record_to: Option<str>, on_part: |beacon.video.Part| -> bool)
+    needs { std.sys.Process } fails { Stopped } {
+    let args = if record_to is .Some(dir) { recording_args(dir) } else { [] }
+    for arg in [
+        "-an", "-c:v", "copy", "-f", "mp4", "-flush_packets", "1",
         "-movflags", "frag_every_frame+empty_moov+default_base_moof",
-    ]
+    ] { args.push(arg.clone()) }
     run(url, [], args, { mut output =>
         let more = true
         while more && beacon.video.next_part(mut output) is .Some(part) { more = on_part(part) }
         more
     })?
+}
+
+fn recording_args(dir: str) -> Vec<str> {
+    [
+        "-an", "-c:v", "copy", "-f", "segment",
+        // A new file at the first keyframe of each minute.
+        "-segment_time", "60", "-segment_atclocktime", "1", "-reset_timestamps", "1",
+        // While a file is being written it can already be played, so a crash doesn't lose it.
+        "-segment_format", "mp4", "-segment_format_options", "movflags=hybrid_fragmented",
+        // ffmpeg fills in the time, so a % in the folder has to be doubled.
+        "-strftime", "1", "${dir.replace("%", "%%")}/${beacon.recordings.FILE_NAME}",
+    ]
 }

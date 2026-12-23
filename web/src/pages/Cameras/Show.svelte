@@ -14,7 +14,10 @@
     <h1>{camera.name}</h1>
   {/snippet}
   {#snippet tools()}
-    <Link class="back" href="/">All cameras</Link>
+    <nav>
+      <Link class="button" href={`/cameras/${encodeURIComponent(camera.id)}/history`}>History</Link>
+      <Link class="button" href="/">All cameras</Link>
+    </nav>
   {/snippet}
 
   <div class="picture"><Live {camera} /></div>
@@ -23,20 +26,9 @@
 <style>
   .picture {
     /* As large as fits below the header. */
-    max-width: calc((100dvh - 4.75rem - var(--edge)) * 16 / 9);
+    max-width: calc((100dvh - var(--header) - 2 * var(--edge)) * 16 / 9);
     margin-inline: auto;
     overflow: hidden;
     border-radius: var(--radius);
-  }
-
-  :global(a.back) {
-    padding: 0.4rem 0.9rem;
-    border-radius: 999px;
-    background: var(--deep);
-    font-size: 0.875rem;
-  }
-
-  :global(a.back:hover) {
-    background: var(--swell);
   }
 </style>

@@ -21,9 +21,10 @@ the server with Inertia; the others use the JSON API. Both are defined in `serve
    for other clients.
 5. [x] Real cameras, from a configuration file, with a picture about every second.
 6. [x] Live video, as fragmented MP4 over HTTP, without sound for now.
+7. [x] Recording, all the time, with limits on age and size.
+8. [x] Watching the recordings: a history page for each camera, with a timeline.
 
-After that, in an order still to be decided: recording, object detection, deployment, the iOS
-client.
+After that, in an order still to be decided: object detection, deployment, the iOS client.
 
 ## Open questions
 

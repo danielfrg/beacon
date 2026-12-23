@@ -11,15 +11,25 @@ pub layer WebHandlers: beacon.routes.Web
     fn camera(id: str, req: http.Request) -> http.Response fails { std.NotFound } {
         beacon.handlers.cameras.show(req, id)?
     }
+    fn history(id: str, req: http.Request) -> http.Response fails { std.NotFound } {
+        beacon.handlers.history.show(req, id)?
+    }
     fn asset(file: str) -> http.Response fails { std.NotFound } { beacon.handlers.assets.show(file)? }
     fn health() -> str { beacon.handlers.health.show() }
     fn api(mut r: http.At<beacon.routes.Api.Routes>) -> http.Response { beacon.routes.Api.handle(mut r) }
 }
 
 /// Sends each API route to its handler.
-pub layer ApiHandlers: beacon.routes.Api needs { beacon.services.Cameras, beacon.services.Pictures } {
+pub layer ApiHandlers: beacon.routes.Api
+    needs { beacon.services.Cameras, beacon.services.Pictures, beacon.services.Recordings, std.sys.Fs } {
     fn cameras() -> Vec<beacon.cameras.Camera> { beacon.handlers.api.cameras.index() }
     fn picture(id: str) -> http.Response fails { std.NotFound } { beacon.handlers.api.cameras.picture(id)? }
+    fn recordings(id: str) -> Vec<beacon.recordings.Clip> fails { std.NotFound } {
+        beacon.handlers.api.recordings.index(id)?
+    }
+    fn recording(id: str, file: str, req: http.Request) -> http.Response fails { std.NotFound } {
+        beacon.handlers.api.recordings.show(id, file, req)?
+    }
 }
 
 /// The frontend the pages load: Vite's dev server when `BEACON_VITE` is set, the built one if not.
@@ -35,9 +45,13 @@ pub fn frontend(settings: beacon.settings.Settings) -> beacon.inertia.Frontend
 pub fn run(settings: beacon.settings.Settings)
     needs {
         http.Exchange, beacon.services.Pictures, beacon.services.Videos, std.tasks.Tasks,
-        std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio, std.sys.Process,
+        std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio, std.sys.Process, std.sys.Fs,
     }
     fails { std.sys.IoError, http.RouteConflict } {
+    // Better to not start than to find out later that nothing was recorded.
+    if settings.recordings is .Some(r) {
+        for source in settings.cameras { beacon.recordings.prepare(r, source.camera.id)? }
+    }
     let signals = std.sys.Signals.open([.Int, .Term])?
     defer signals.close() ?? ()
     // Live video never finishes on its own, so stopping doesn't wait long for it.
@@ -51,8 +65,11 @@ pub fn run(settings: beacon.settings.Settings)
         let workers = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
         for i in 0..settings.cameras.len() {
             workers.push_linear(fork { beacon.workers.pictures.watch(settings.cameras[i]) })
-            workers.push_linear(fork { beacon.workers.videos.watch(settings.cameras[i], handle) })
+            workers.push_linear(fork { beacon.workers.videos.watch(settings.cameras[i], settings.recordings, handle) })
         }
+        workers.push_linear(fork {
+            if settings.recordings is .Some(r) { beacon.workers.recordings.clean(r) }
+        })
         defer workers.drain_with({ move w => std.tasks.Task.cancel(move w) })
         // Parts of the http package Beacon doesn't use.
         provide { http.Ticker.None, http.SseHub.None, http.WorkerLane.None, http.PipeLane.None } {

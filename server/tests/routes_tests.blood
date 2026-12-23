@@ -15,6 +15,15 @@ layer TestFiles: beacon.services.WebFiles {
     fn dir() -> str { "/web" }
 }
 
+layer TestRecordings: beacon.services.Recordings {
+    fn clips(_camera: str) -> Vec<beacon.recordings.Clip> {
+        [beacon.recordings.Clip { file: "2026-01-05T10-00-00.mp4", start: 1000, end: 2000 }]
+    }
+    fn path(_camera: str, file: str) -> str fails { std.NotFound } {
+        if file == "2026-01-05T10-00-00.mp4" { "/rec.mp4" } else { fail std.NotFound {} }
+    }
+}
+
 layer TestAssets: beacon.inertia.Assets {
     fn current() -> beacon.inertia.Frontend { beacon.inertia.Frontend { tags: "", version: "v1" } }
 }
@@ -26,6 +35,7 @@ bundle TestApp = {
     beacon.bootstrap.ApiHandlers,
     OneCamera,
     beacon.services.Pictures.InMemory,
+    TestRecordings,
     TestFiles,
     TestAssets,
     std.sys.MemFs,
@@ -129,5 +139,48 @@ test "the live route is next to the others" {
         assert server.get("/healthz").status == 200
         assert server.get("/api/cameras").status == 200
         assert server.get("/api/cameras/attic/live").status == 404
+    }
+}
+
+test "recordings are listed, and sent in pieces" {
+    provide { TestApp } {
+        std.sys.write_text("/rec.mp4", "0123456789")?
+        let list = http.call(.Get, "/api/cameras/porch/recordings")
+        assert list.body == .Text(r#"[{"file":"2026-01-05T10-00-00.mp4","start":1000,"end":2000}]"#)
+        assert http.call(.Get, "/api/cameras/attic/recordings").status == 404
+
+        let url = "/api/cameras/porch/recordings/2026-01-05T10-00-00.mp4"
+        let piece = http.call(.Get, url, "Range: bytes=2-4\r\n")
+        assert piece.status == 206
+        assert piece.content_type == "video/mp4"
+        assert piece.header("Content-Range") == .Some("bytes 2-4/10")
+        assert piece.body == .Bytes([50, 51, 52])
+        assert http.call(.Get, url, "Range: bytes=10-\r\n").status == 416
+        assert http.call(.Get, url).status == 400
+        assert http.call(.Get, "/api/cameras/porch/recordings/other.mp4", "Range: bytes=0-\r\n").status == 404
+        assert http.call(.Get, "/api/cameras/attic/recordings/2026-01-05T10-00-00.mp4").status == 404
+    }
+}
+
+test "only recordings can be asked for" {
+    let settings = beacon.recordings.Settings {
+        dir: "/rec", keep_days: 1, max_bytes: .None, free_percent: 0, cameras: [],
+    }
+    provide { std.sys.MemFs, std.sys.Clock.Live, beacon.services.Recordings.In(.Some(settings)) } {
+        assert beacon.services.Recordings.path("porch", "2026-01-05T10-00-00.mp4")? == "/rec/porch/2026-01-05T10-00-00.mp4"
+        for bad in ["../../etc/passwd", "..", "", "notes.txt", "2026-01-05T10-00-00.mp4/.."] {
+            assert (try beacon.services.Recordings.path("porch", bad)).is_err()
+        }
+        assert beacon.services.Recordings.clips("porch").is_empty()
+    }
+}
+
+test "a camera has a page with its history" {
+    provide { TestApp } {
+        let res = http.call(.Get, "/cameras/porch/history", VISIT)
+        assert res.status == 200
+        let .Text(body) = res.body else { assert false; return }
+        assert body.contains("Cameras/History")
+        assert http.call(.Get, "/cameras/attic/history", VISIT).status == 404
     }
 }

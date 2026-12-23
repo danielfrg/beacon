@@ -15,8 +15,10 @@ const MAX_WAITING: u64 = 16_777_216
 /// cancelled. `ffmpeg` never outlives this.
 fn run(url: str, input_args: [str], output_args: [str], on_output: |mut std.bytes.Bytes| -> bool)
     needs { std.sys.Process } fails { Stopped } {
-    let cmd = std.sys.command("ffmpeg")
+    // `env` sets the time zone, for the names of recordings, and becomes ffmpeg.
+    let cmd = std.sys.command("env")
     cmd.args = [
+        "TZ=UTC", "ffmpeg",
         "-nostdin", "-v", "error",
         // Over TCP, so nothing gets lost.
         "-rtsp_transport", "tcp",
@@ -26,7 +28,7 @@ fn run(url: str, input_args: [str], output_args: [str], on_output: |mut std.byte
         "-analyzeduration", "500000", "-fflags", "nobuffer",
     ]
     for arg in input_args { cmd.args.push(arg.clone()) }
-    for arg in ["-i", url.clone(), "-an"] { cmd.args.push(arg.clone()) }
+    for arg in ["-i", url.clone()] { cmd.args.push(arg.clone()) }
     for arg in output_args { cmd.args.push(arg.clone()) }
     cmd.args.push("pipe:1")
 

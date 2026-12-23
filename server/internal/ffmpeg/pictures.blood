@@ -6,7 +6,7 @@ pub fn pictures(url: str, on_picture: |move Vec<u8>| -> ()) needs { std.sys.Proc
     // Decoding only keyframes takes a fraction of the work.
     let input_args = ["-skip_frame", "nokey"]
     let output_args = [
-        "-threads", "1", "-filter_threads", "1",
+        "-an", "-threads", "1", "-filter_threads", "1",
         "-vf", "scale=1280:-2:out_range=full", "-fps_mode", "passthrough",
         "-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe",
     ]

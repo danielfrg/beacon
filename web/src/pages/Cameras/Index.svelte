@@ -1,9 +1,9 @@
 <script lang="ts">
   import { Link } from "@inertiajs/svelte";
+  import Choice from "../../components/Choice.svelte";
   import Layout from "../../components/Layout.svelte";
-  import SizePicker from "../../components/SizePicker.svelte";
   import View from "../../components/View.svelte";
-  import { size } from "../../lib/size.svelte";
+  import { size, sizes } from "../../lib/size.svelte";
   import type { Camera } from "../../lib/types";
 
   let { cameras }: { cameras: Camera[] } = $props();
@@ -16,7 +16,7 @@
     <h1>Beacon</h1>
   {/snippet}
   {#snippet tools()}
-    <SizePicker bind:value={size.value} />
+    <Choice label="Picture size" options={sizes} bind:value={size.value} />
   {/snippet}
 
   {#if cameras.length === 0}
@@ -26,7 +26,7 @@
       {#each cameras as camera (camera.id)}
         <li>
           <Link href={`/cameras/${encodeURIComponent(camera.id)}`}>
-            <div class="picture"><View {camera} /></div>
+            <View {camera} />
             <h2>{camera.name}</h2>
           </Link>
         </li>
@@ -40,7 +40,7 @@
     --width: 26rem;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(var(--width), 100%), 1fr));
-    gap: 1.5rem 1rem;
+    gap: 0.5rem;
   }
 
   ul[data-size="Small"] {
@@ -52,28 +52,30 @@
   }
 
   li :global(a) {
+    position: relative;
     display: block;
-    border-radius: var(--radius);
-  }
-
-  .picture {
     overflow: hidden;
     border-radius: var(--radius);
-    outline: 1px solid transparent;
-    transition: outline-color 150ms;
   }
 
-  li:hover .picture {
-    outline-color: var(--mist);
+  li :global(a:hover) {
+    outline: 1px solid var(--muted);
   }
 
+  /* On the picture, so it is the same in light and dark. */
   h2 {
-    margin-top: 0.6rem;
-    font-size: 1rem;
+    position: absolute;
+    top: 0.5rem;
+    left: 0.5rem;
+    padding: 0.2rem 0.55rem;
+    border-radius: 4px;
+    background: rgb(20 20 20 / 75%);
+    color: #f5f5f5;
+    font-size: 0.8125rem;
     font-weight: 560;
   }
 
   .empty {
-    color: var(--mist);
+    color: var(--muted);
   }
 </style>

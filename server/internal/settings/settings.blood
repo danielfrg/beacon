@@ -12,6 +12,8 @@ pub struct Settings {
     vite: Option<str>,
     /// From the file `BEACON_CONFIG`, see `beacon.example.toml`.
     cameras: Vec<beacon.cameras.Source>,
+    /// From the same file. `.None` to not record.
+    recordings: Option<beacon.recordings.Settings>,
 }
 
 /// Something is set to a value Beacon can't use.
@@ -22,11 +24,15 @@ pub fn load() -> Settings needs { std.sys.Env, std.sys.Fs } fails { Invalid } {
     let config = std.sys.Env.var("BEACON_CONFIG") ?? "../beacon.toml"
     let text = std.sys.Fs.read_text(config)
         ?? fail Invalid { message: "can't read $config: copy beacon.example.toml to start one" }
+    let doc = toml.parse(text) catch {
+        toml.Error { line, msg, .. } => fail Invalid { message: "$config, line $line: $msg" }
+    }
     Settings {
         port: load_port()?,
         web: std.sys.Env.var("BEACON_WEB") ?? "../web/dist",
         vite: std.sys.Env.var("BEACON_VITE"),
-        cameras: parse_cameras(text)?,
+        cameras: parse_cameras(doc)?,
+        recordings: parse_recordings(doc)?,
     }
 }
 

@@ -1,0 +1,23 @@
+namespace beacon.services
+
+/// What was recorded.
+pub service Recordings {
+    /// Oldest first.
+    fn clips(camera: str) -> Vec<beacon.recordings.Clip>
+    /// Where the file of a clip is.
+    fn path(camera: str, file: str) -> str fails { std.NotFound }
+}
+
+/// The recordings in the configured folder. None when nothing is recorded.
+pub layer Recordings.In(settings: Option<beacon.recordings.Settings>): Recordings needs { std.sys.Fs, std.sys.Clock } {
+    fn clips(camera: str) -> Vec<beacon.recordings.Clip> {
+        let .Some(s) = settings else { return [] }
+        beacon.recordings.clips(s, camera) ?? []
+    }
+    fn path(camera: str, file: str) -> str fails { std.NotFound } {
+        let .Some(s) = settings else { fail std.NotFound {} }
+        // Only names of recordings, so nothing else on the disk can be reached.
+        if !beacon.recordings.is_recording(file) { fail std.NotFound {} }
+        "${s.camera_dir(camera)}/$file"
+    }
+}

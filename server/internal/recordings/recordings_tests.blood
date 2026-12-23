@@ -1,0 +1,96 @@
+namespace beacon.recordings
+
+fn recording(file: str, bytes: u64) -> Recording {
+    Recording { camera: "porch", file: file.clone(), bytes, changed: std.time.Timestamp { ns: 0 } }
+}
+
+fn names(recordings: Vec<Recording>) -> Vec<str> { recordings.map({ r => r.file.clone() }) }
+
+const MONDAY: str = "2026-01-05T10-00-00.mp4"
+const TUESDAY: str = "2026-01-06T10-00-00.mp4"
+const WEDNESDAY: str = "2026-01-07T10-00-00.mp4"
+
+fn limits(keep_days: u64, max_bytes: Option<u64>, free_percent: u64) -> Settings {
+    Settings { dir: "/rec", keep_days, max_bytes, free_percent, cameras: [] }
+}
+
+/// Which files go, of three with 10 bytes each.
+fn going(settings: Settings) -> Vec<str> fails { std.Malformed } {
+    let all: Vec<Recording> = [recording(WEDNESDAY, 10), recording(MONDAY, 10), recording(TUESDAY, 10)]
+    names(too_many(settings, move all, std.time.parse_rfc3339("2026-01-07T12:00:00Z")?))
+}
+
+test "recordings go when they are too old" {
+    assert going(limits(7, .None, 0))? == []
+    assert going(limits(2, .None, 0))? == [MONDAY]
+    assert going(limits(1, .None, 0))? == [MONDAY, TUESDAY]
+}
+
+test "the oldest recordings go when there are too many" {
+    assert going(limits(7, .Some(30), 0))? == []
+    assert going(limits(7, .Some(29), 0))? == [MONDAY]
+    assert going(limits(7, .Some(10), 0))? == [MONDAY, TUESDAY]
+}
+
+test "passing a size limit makes some room, and nothing goes before that" {
+    assert going(limits(7, .Some(30), 50))? == []
+    // Down to 14 bytes, not only to 29.
+    assert going(limits(7, .Some(29), 50))? == [MONDAY, TUESDAY]
+}
+
+/// Which files go when the garden has its own limits, and the porch keeps two days.
+fn going_with(keep_days: Option<u64>, max_bytes: Option<u64>, total: Option<u64>) -> Vec<str> fails { std.Malformed } {
+    let now = std.time.parse_rfc3339("2026-01-07T12:00:00Z")?
+    let all: Vec<Recording> = []
+    for file in [MONDAY, TUESDAY, WEDNESDAY] {
+        all.push(recording(file, 10))
+        all.push(Recording { camera: "garden", ..recording(file, 10) })
+    }
+    let own = CameraLimits { camera: "garden", keep_days, max_bytes }
+    let settings = Settings { cameras: [own], ..limits(2, total, 0) }
+    too_many(settings, move all, now).map({ r => "${r.camera} ${r.file}" })
+}
+
+test "a camera can have its own limits" {
+    // Longer or shorter than the others.
+    assert going_with(.Some(7), .None, .None)? == ["porch $MONDAY"]
+    assert going_with(.Some(1), .None, .None)? == ["porch $MONDAY", "garden $MONDAY", "garden $TUESDAY"]
+    // Only its own recordings make room for it.
+    assert going_with(.None, .Some(10), .None)? == ["porch $MONDAY", "garden $MONDAY", "garden $TUESDAY"]
+    // What is left still has to fit with the others.
+    assert going_with(.Some(7), .Some(20), .Some(30))? == ["porch $MONDAY", "garden $MONDAY", "porch $TUESDAY"]
+}
+
+test "only recordings are ever deleted" {
+    provide { std.sys.MemFs, std.sys.Clock.Live } {
+        let settings = limits(1, .Some(0), 0)
+        prepare(settings, "porch")?
+        assert std.sys.Fs.list("/rec/porch")?.is_empty()
+        for file in [MONDAY, "holiday.mp4", "2026-01-05T10-00-00.txt", "2026-01-05T10-00-xx.mp4"] {
+            std.sys.write_text("/rec/porch/$file", "video")?
+        }
+        std.sys.write_text("/rec/$MONDAY", "not in a camera's folder")?
+
+        clean(settings)?
+        assert !std.sys.Fs.exists("/rec/porch/$MONDAY")?
+        assert std.sys.Fs.list("/rec/porch")?.len() == 3
+        assert std.sys.Fs.exists("/rec/$MONDAY")?
+    }
+}
+
+test "clips are the finished recordings, with their times" {
+    let minute = 60_000_000_000
+    let monday = std.time.parse_rfc3339("2026-01-05T10:00:00Z")?
+    let first = Recording { changed: std.time.Timestamp { ns: monday.ns + minute }, ..recording(MONDAY, 10) }
+    let newest = Recording {
+        changed: std.time.Timestamp { ns: monday.ns + 2 * minute }, ..recording("2026-01-05T10-01-00.mp4", 10)
+    }
+    let all: Vec<Recording> = [newest, first]
+
+    let start = monday.ns / 1_000_000
+    let a = Clip { file: MONDAY, start, end: start + 60_000 }
+    let b = Clip { file: "2026-01-05T10-01-00.mp4", start: start + 60_000, end: start + 120_000 }
+    // Still being written, and done.
+    assert finished(all.clone(), std.time.Timestamp { ns: monday.ns + 2 * minute + 1_000_000_000 }) == [a.clone()]
+    assert finished(move all, std.time.Timestamp { ns: monday.ns + 3 * minute }) == [a, b]
+}

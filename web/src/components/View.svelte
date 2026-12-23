@@ -1,6 +1,5 @@
 <script lang="ts">
-  // What a camera sees: its newest picture, about once a second. Without one, the rings of a
-  // lighthouse lens.
+  // What a camera sees: its newest picture, about once a second.
   import type { Camera } from "../lib/types";
 
   let { camera }: { camera: Camera } = $props();
@@ -72,9 +71,7 @@
     display: grid;
     place-items: center;
     aspect-ratio: 16 / 9;
-    background:
-      radial-gradient(circle, var(--deep) 0 3.75rem, transparent 3.8rem),
-      repeating-radial-gradient(circle, var(--swell) 0 1px, var(--deep) 1.5px 9%);
+    background: var(--screen);
   }
 
   img {
@@ -82,11 +79,10 @@
     height: 100%;
     min-height: 0;
     object-fit: contain;
-    background: var(--deep);
   }
 
   p {
-    font-size: 0.875rem;
-    color: var(--mist);
+    font-size: 0.8125rem;
+    color: var(--muted);
   }
 </style>

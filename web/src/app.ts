@@ -1,4 +1,5 @@
-import "@fontsource-variable/archivo/wdth.css";
+import "@fontsource-variable/hanken-grotesk";
+import "@fontsource-variable/martian-mono";
 import "./app.css";
 import { createInertiaApp, type ResolvedComponent } from "@inertiajs/svelte";
 
@@ -11,5 +12,5 @@ void createInertiaApp({
     if (!page) throw new Error(`There is no page ${name}`);
     return page;
   },
-  progress: { color: "var(--lamp)" },
+  progress: { color: "var(--accent)" },
 });

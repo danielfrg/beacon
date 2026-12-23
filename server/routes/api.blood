@@ -10,4 +10,13 @@ pub service Api {
     /// A JPEG, or 404 while the camera isn't sending pictures.
     @http.get(path: "/cameras/{id}/picture")
     fn picture(id: str) -> http.Response fails { std.NotFound }
+
+    /// What was recorded, oldest first. The minute being recorded isn't there yet.
+    @http.get(path: "/cameras/{id}/recordings")
+    fn recordings(id: str) -> Vec<beacon.recordings.Clip> fails { std.NotFound }
+
+    /// A recording, as an MP4. Needs a `Range` header, and can send less than it asks for.
+    @http.get(path: "/cameras/{id}/recordings/{file}")
+    @http.request(req)
+    fn recording(id: str, file: str, req: http.Request) -> http.Response fails { std.NotFound }
 }

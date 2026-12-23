@@ -1,10 +1,7 @@
 namespace beacon.settings
 
 /// Reads the `[[cameras]]` of a configuration file.
-fn parse_cameras(text: str) -> Vec<beacon.cameras.Source> needs { std.sys.Env } fails { Invalid } {
-    let doc = toml.parse(text) catch {
-        toml.Error { line, msg, .. } => fail Invalid { message: "the configuration, line $line: $msg" }
-    }
+fn parse_cameras(doc: toml.Value) -> Vec<beacon.cameras.Source> needs { std.sys.Env } fails { Invalid } {
     let sources: Vec<beacon.cameras.Source> = []
     for entry in doc.get_array("cameras") ?? [] {
         let id = entry.get_str("id") ?? ""

@@ -1,0 +1,298 @@
+<script lang="ts">
+  // Time from top (newest) to bottom. The line stays where it is and time moves below it, by
+  // dragging, scrolling or with the arrow keys. A click goes to that moment.
+  import type { Span } from "../lib/recordings";
+  import { formatDay, formatShortTime, formatTime } from "../lib/time";
+
+  let {
+    at,
+    now,
+    spans,
+    scale,
+    onscrub,
+    onscrubend,
+    onzoom,
+  }: {
+    at: number;
+    now: number;
+    spans: Span[];
+    /** Milliseconds in a pixel. */
+    scale: number;
+    /** While moving, with where it is now. */
+    onscrub: (at: number) => void;
+    onscrubend: (at: number) => void;
+    /** Pinching, with how many times more should fit. */
+    onzoom: (factor: number) => void;
+  } = $props();
+
+  const SECOND = 1000;
+  const MINUTE = 60 * SECOND;
+  const HOUR = 60 * MINUTE;
+  /** How far the labels can be apart, and in how many parts the ruler divides that. */
+  const steps = [
+    [10 * SECOND, 10],
+    [30 * SECOND, 6],
+    [MINUTE, 6],
+    [5 * MINUTE, 10],
+    [10 * MINUTE, 10],
+    [30 * MINUTE, 6],
+    [HOUR, 6],
+    [3 * HOUR, 6],
+    [6 * HOUR, 6],
+  ] as const;
+  const LABEL_SPACE = 44;
+
+  let height = $state(0);
+  const line = $derived(Math.round(height * 0.3));
+  const y = (time: number) => line + (at - time) / scale;
+  const top = $derived(at + line * scale);
+  const bottom = $derived(at - (height - line) * scale);
+  const oldest = $derived(spans[0]?.start ?? now);
+
+  const visible = $derived(
+    spans
+      .filter((span) => span.end > bottom && span.start < top)
+      .map((span) => {
+        const from = Math.max(-10, y(span.end));
+        const to = Math.min(height + 10, y(span.start));
+        return { start: span.start, from, height: Math.max(2, to - from) };
+      }),
+  );
+
+  const ticks = $derived.by(() => {
+    const [step, parts] = steps.find(([step]) => step / scale >= LABEL_SPACE) ?? steps.at(-1)!;
+    const part = step / parts;
+    // Hours start where they do for the user, also where time zones are half an hour apart.
+    const offset = new Date(at).getTimezoneOffset() * MINUTE;
+    const ticks: { time: number; label?: string; isDay: boolean }[] = [];
+    for (let time = Math.ceil((bottom - offset) / part) * part + offset; time < top; time += part) {
+      const isLabeled = (time - offset) % step === 0;
+      const isDay = (time - offset) % (24 * HOUR) === 0;
+      const label = isDay ? formatDay(time) : isLabeled ? formatShortTime(time) : undefined;
+      ticks.push({ time, label, isDay });
+    }
+    return ticks;
+  });
+
+  /** Whether a label at `time` would be behind the time on one of the lines. */
+  const isCovered = (time: number) =>
+    [line, hover].some((other) => other !== undefined && Math.abs(y(time) - other) < 18);
+
+  const clamp = (time: number) => Math.min(now, Math.max(oldest, time));
+
+  let drag: { y: number; at: number; moved: boolean } | undefined;
+  let hover = $state<number>();
+
+  function down(event: PointerEvent & { currentTarget: HTMLElement }) {
+    if (event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag = { y: event.clientY, at, moved: false };
+  }
+
+  function move(event: PointerEvent & { currentTarget: HTMLElement }) {
+    const distance = drag ? event.clientY - drag.y : 0;
+    if (drag && Math.abs(distance) > 3) drag.moved = true;
+    if (drag?.moved) onscrub(clamp(drag.at + distance * scale));
+    hover =
+      drag?.moved || event.pointerType === "touch"
+        ? undefined
+        : event.clientY - event.currentTarget.getBoundingClientRect().top;
+  }
+
+  function up(event: PointerEvent & { currentTarget: HTMLElement }) {
+    if (!drag) return;
+    const clicked = event.clientY - event.currentTarget.getBoundingClientRect().top;
+    onscrubend(drag.moved ? at : clamp(at + (line - clicked) * scale));
+    drag = undefined;
+  }
+
+  let wheelEnd: ReturnType<typeof setTimeout>;
+
+  function wheel(event: WheelEvent) {
+    event.preventDefault();
+    // Browsers report pinching as scrolling with Ctrl.
+    if (event.ctrlKey) return onzoom(Math.exp(event.deltaY * 0.01));
+    const pixels = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaY;
+    onscrub(clamp(at - pixels * scale));
+    clearTimeout(wheelEnd);
+    wheelEnd = setTimeout(() => onscrubend(at), 200);
+  }
+
+  function key(event: KeyboardEvent) {
+    const moves: Record<string, number> = {
+      ArrowUp: 10 * SECOND,
+      ArrowDown: -10 * SECOND,
+      PageUp: 10 * MINUTE,
+      PageDown: -10 * MINUTE,
+    };
+    const by = moves[event.key];
+    if (!by) return;
+    event.preventDefault();
+    onscrubend(clamp(at + by));
+  }
+
+  $effect(() => () => clearTimeout(wheelEnd));
+</script>
+
+<div
+  class="timeline"
+  role="slider"
+  tabindex="0"
+  aria-label="Time"
+  aria-orientation="vertical"
+  aria-valuemin={oldest}
+  aria-valuemax={now}
+  aria-valuenow={at}
+  aria-valuetext={`${formatDay(at)}, ${formatTime(at)}`}
+  bind:clientHeight={height}
+  onpointerdown={down}
+  onpointermove={move}
+  onpointerup={up}
+  onpointercancel={up}
+  onpointerleave={() => (hover = undefined)}
+  onwheel={wheel}
+  onkeydown={key}
+>
+  {#each ticks as tick (tick.time)}
+    <div
+      class={["tick", { labeled: tick.label, future: tick.time > now }]}
+      style:translate={`0 ${y(tick.time)}px`}
+    >
+      {#if tick.label && !isCovered(tick.time)}
+        <span class={{ day: tick.isDay }}>{tick.label}</span>
+      {/if}
+    </div>
+  {/each}
+
+  <div class="track" style:top={`${Math.max(-10, y(now))}px`}></div>
+  {#each visible as span (span.start)}
+    <div class="span" style:translate={`0 ${span.from}px`} style:height={`${span.height}px`}></div>
+  {/each}
+
+  {#if hover !== undefined}
+    <div class="hover" style:translate={`0 ${hover}px`}>
+      <span>{formatTime(at + (line - hover) * scale)}</span>
+    </div>
+  {/if}
+  <div class="line" style:translate={`0 ${line}px`}><span>{formatTime(at)}</span></div>
+  {#if y(now) > 0}
+    <div class="live" style:translate={`0 ${y(now)}px`}><span>Live</span></div>
+  {/if}
+</div>
+
+<style>
+  .timeline {
+    /* Where the ruler ends and the video starts. */
+    --ruler: 5.5rem;
+    position: relative;
+    overflow: hidden;
+    height: 100%;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    mask-image: linear-gradient(transparent, #000 4rem calc(100% - 4rem), transparent);
+  }
+
+  .timeline:active {
+    cursor: grabbing;
+  }
+
+  .timeline:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .timeline > * {
+    position: absolute;
+    top: 0;
+    pointer-events: none;
+  }
+
+  .tick {
+    left: calc(var(--ruler) - 0.35rem);
+    width: 0.35rem;
+    border-top: 1px solid color-mix(in oklab, var(--muted) 45%, transparent);
+  }
+
+  .tick.labeled {
+    left: calc(var(--ruler) - 0.65rem);
+    width: 0.65rem;
+    border-color: var(--muted);
+  }
+
+  .tick.future {
+    opacity: 0.4;
+  }
+
+  .tick span {
+    position: absolute;
+    right: calc(100% + 0.35rem);
+    translate: 0 -50%;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .tick .day {
+    color: var(--text);
+    font-weight: 640;
+  }
+
+  .track,
+  .span {
+    left: calc(var(--ruler) + 0.3rem);
+    width: 0.5rem;
+    border-radius: 0.25rem;
+  }
+
+  .track {
+    bottom: 0;
+    background: var(--recorded-track);
+  }
+
+  .span {
+    background: var(--recorded);
+  }
+
+  .line,
+  .hover,
+  .live {
+    left: 0;
+    width: 100%;
+    border-top: 2px solid var(--accent);
+  }
+
+  .line span,
+  .hover span,
+  .live span {
+    position: absolute;
+    left: 0.35rem;
+    translate: 0 calc(-50% - 1px);
+    padding: 0.2rem 0.45rem;
+    border-radius: var(--radius);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 640;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .hover,
+  .live {
+    border-top: 1px solid var(--muted);
+  }
+
+  .hover span,
+  .live span {
+    background: var(--raised);
+    color: var(--text);
+  }
+
+  /* On the other side, so the time on the line doesn't cover it. */
+  .live span {
+    right: 0.35rem;
+    left: auto;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+</style>

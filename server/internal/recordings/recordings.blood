@@ -1,0 +1,184 @@
+/// The recorded video: a folder for each camera, with a file for each minute, named after when it
+/// starts in UTC: `front_door/2026-01-31T18-05-00.mp4`. `ffmpeg` writes them, see `beacon.ffmpeg`.
+namespace beacon.recordings
+
+/// Where recordings go, and how many are kept.
+pub struct Settings {
+    dir: str,
+    /// For cameras without their own.
+    keep_days: u64,
+    /// The most all recordings together can take. `.None` for no limit.
+    max_bytes: Option<u64>,
+    /// How much of a size limit is made free when it is passed, so that it isn't passed again right
+    /// away.
+    free_percent: u64,
+    /// The cameras with limits of their own.
+    cameras: Vec<CameraLimits>,
+}
+
+/// What is different for one camera.
+@derive(Eq, Show)
+pub struct CameraLimits {
+    camera: str,
+    keep_days: Option<u64>,
+    /// The most this camera's recordings can take.
+    max_bytes: Option<u64>,
+}
+
+@derive(Eq, Show)
+pub struct Recording {
+    camera: str,
+    /// Orders them by time.
+    file: str,
+    bytes: u64,
+    /// When something was last added to it.
+    changed: std.time.Timestamp,
+}
+
+/// A recording that can be watched. Times are milliseconds since 1970.
+@derive(std.Json, Eq, Show)
+pub struct Clip {
+    file: str,
+    start: i64,
+    end: i64,
+}
+
+pub fn Settings.camera_dir(s: Settings, camera: str) -> str { "${s.dir}/$camera" }
+
+/// Makes the camera's folder, and fails when it can't be written to.
+pub fn prepare(settings: Settings, camera: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = settings.camera_dir(camera)
+    std.sys.Fs.make_dir_all(dir)?
+    let trial = "$dir/.beacon"
+    std.sys.write_text(trial, "")?
+    std.sys.Fs.remove(trial)?
+}
+
+/// Deletes the recordings that are too old, and the oldest ones when a size limit is passed.
+pub fn clean(settings: Settings) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    for r in too_many(settings, list(settings.dir)?, std.sys.Clock.wall()) {
+        std.sys.Fs.remove("${settings.camera_dir(r.camera)}/${r.file}")?
+    }
+}
+
+/// Every recording in `dir`. Other files there are left alone.
+fn list(dir: str) -> Vec<Recording> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let found: Vec<Recording> = []
+    for folder in std.sys.Fs.list(dir)? {
+        if folder.kind != .Dir { continue }
+        for r in list_camera(dir, folder.name)? { found.push(r.clone()) }
+    }
+    found
+}
+
+fn list_camera(dir: str, camera: str) -> Vec<Recording> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let found: Vec<Recording> = []
+    for entry in std.sys.Fs.list("$dir/$camera")? {
+        if entry.kind != .File || !is_recording(entry.name) { continue }
+        // It can have been deleted since.
+        let stat = std.sys.Fs.stat("$dir/$camera/${entry.name}") ?? continue
+        found.push(Recording {
+            camera: camera.clone(), file: entry.name.clone(), bytes: stat.len, changed: stat.modified,
+        })
+    }
+    found
+}
+
+/// How long nothing is added to a recording before it counts as finished. `ffmpeg` ends sooner than
+/// this when a camera is silent.
+const FINISHED_AFTER: i64 = 20_000_000_000
+
+/// The camera's finished recordings, oldest first. The one being written now changes too much to
+/// watch.
+pub fn clips(settings: Settings, camera: str) -> Vec<Clip> needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    finished(list_camera(settings.dir, camera)?, std.sys.Clock.wall())
+}
+
+fn finished(move recordings: Vec<Recording>, now: std.time.Timestamp) -> Vec<Clip> {
+    recordings.sort_by({ a, b => a.file.cmp(b.file) })
+    let clips: Vec<Clip> = []
+    for i in 0..recordings.len() {
+        let r = recordings[i]
+        let is_newest = i + 1 == recordings.len()
+        if is_newest && now.ns - r.changed.ns < FINISHED_AFTER { break }
+        let start = start_of(r.file) ?? continue
+        clips.push(Clip { file: r.file.clone(), start: start.ns / 1_000_000, end: r.changed.ns / 1_000_000 })
+    }
+    clips
+}
+
+/// The opposite of `file_name`.
+fn start_of(file: str) -> std.time.Timestamp fails { std.Malformed } {
+    let time = file[11..19].clone().replace("-", ":")
+    std.time.parse_rfc3339("${file[0..10]}T${time}Z")?
+}
+
+/// Which of `recordings` have to go: the ones that are too old, then what is too much for a camera,
+/// then what is too much for all of them together.
+fn too_many(settings: Settings, move recordings: Vec<Recording>, now: std.time.Timestamp) -> Vec<Recording> {
+    recordings.sort_by({ a, b => a.file.cmp(b.file) })
+    let going: Vec<Recording> = []
+    let kept: Vec<Recording> = []
+    for r in recordings {
+        if r.file < oldest_kept(settings, r.camera, now) { going.push(r.clone()) } else { kept.push(r.clone()) }
+    }
+    for own in settings.cameras {
+        let .Some(max) = own.max_bytes else { continue }
+        kept = make_room(move kept, .Some(own.camera.clone()), max, settings.free_percent, mut going)
+    }
+    if settings.max_bytes is .Some(max) {
+        kept = make_room(move kept, .None, max, settings.free_percent, mut going)
+    }
+    going
+}
+
+/// The name of the oldest recording the camera can keep.
+fn oldest_kept(settings: Settings, camera: str, now: std.time.Timestamp) -> str {
+    let keep_days = settings.keep_days
+    for own in settings.cameras {
+        if own.camera == camera { keep_days = own.keep_days ?? keep_days }
+    }
+    let age = std.time.seconds(keep_days.to_i64() * 86_400)
+    file_name(std.time.add(now, std.time.Duration { ns: 0 - age.ns }) ?? now)
+}
+
+/// When the recordings of `camera`, or of all cameras, take more than `max`, moves the oldest ones to
+/// `going` until `free_percent` of `max` is free. Returns the others.
+fn make_room(
+    move recordings: Vec<Recording>, camera: Option<str>, max: u64, free_percent: u64, mut going: Vec<Recording>,
+) -> Vec<Recording> {
+    let bytes = 0u64
+    for r in recordings {
+        if r.camera == (camera ?? r.camera) { bytes += r.bytes }
+    }
+    if bytes <= max { return recordings }
+
+    let target = max * (100 - free_percent) / 100
+    let kept: Vec<Recording> = []
+    for r in recordings {
+        if bytes > target && r.camera == (camera ?? r.camera) {
+            bytes -= r.bytes
+            going.push(r.clone())
+        } else {
+            kept.push(r.clone())
+        }
+    }
+    kept
+}
+
+/// The name of a recording that starts at `time`. `ffmpeg` is given the same format.
+fn file_name(time: std.time.Timestamp) -> str { std.time.format_civil(std.time.utc(time), FILE_NAME) }
+
+pub const FILE_NAME: str = "%Y-%m-%dT%H-%M-%S.mp4"
+
+/// Whether `name` is one that `file_name` makes.
+pub fn is_recording(name: str) -> bool {
+    let shape = "0000-00-00T00-00-00.mp4"
+    if name.len() != shape.len() { return false }
+    let (bytes, expected) = (std.bytes.of_str(name), std.bytes.of_str(shape))
+    for i in 0..bytes.len() {
+        let is_digit = bytes[i] >= '0' && bytes[i] <= '9'
+        if expected[i] == '0' { if !is_digit { return false } } else if bytes[i] != expected[i] { return false }
+    }
+    true
+}

@@ -4,6 +4,8 @@ const DEFAULT_PORT: u16 = 8080
 
 /// What can be set from outside.
 pub struct Settings {
+    /// `BEACON_HOST`: the address to listen on. `0.0.0.0` lets other computers in.
+    host: std.sys.Ipv4Addr,
     /// `BEACON_PORT`
     port: u16,
     /// `BEACON_WEB`: the folder with the built frontend.
@@ -30,6 +32,7 @@ pub fn load() -> Settings needs { std.sys.Env, std.sys.Fs } fails { Invalid } {
         toml.Error { line, msg, .. } => fail Invalid { message: "$config, line $line: $msg" }
     }
     Settings {
+        host: load_host()?,
         port: load_port()?,
         web: std.sys.Env.var("BEACON_WEB") ?? "../web/dist",
         vite: std.sys.Env.var("BEACON_VITE"),
@@ -37,6 +40,12 @@ pub fn load() -> Settings needs { std.sys.Env, std.sys.Fs } fails { Invalid } {
         recordings: parse_recordings(doc)?,
         detector: parse_detector(doc)?,
     }
+}
+
+/// Only this computer unless it is set, because Beacon has no login.
+fn load_host() -> std.sys.Ipv4Addr needs { std.sys.Env } fails { Invalid } {
+    let .Some(text) = std.sys.Env.var("BEACON_HOST") else { return std.sys.Ipv4Addr.LOCALHOST }
+    std.sys.Ipv4Addr.parse(text) ?? fail Invalid { message: "BEACON_HOST is not an address like 0.0.0.0: $text" }
 }
 
 fn load_port() -> u16 needs { std.sys.Env } fails { Invalid } {

@@ -11,6 +11,8 @@ struct COptions { unused: u8 }
 struct CInterpreter { unused: u8 }
 @repr(C) @derive(Copy)
 struct CTensor { unused: u8 }
+@repr(C) @derive(Copy)
+struct CDelegate { unused: u8 }
 
 /// The C functions, from `tensorflow/lite/c/c_api.h`. Those that return a number return 0 when all
 /// is well.
@@ -19,6 +21,8 @@ pub extern service Library {
     fn model_delete(model: std.ffi.Ptr<CModel>) = "TfLiteModelDelete"
     fn options_create() -> std.ffi.Ptr<COptions> = "TfLiteInterpreterOptionsCreate"
     fn options_set_threads(options: std.ffi.Ptr<COptions>, count: i32) = "TfLiteInterpreterOptionsSetNumThreads"
+    fn options_add_delegate(options: std.ffi.Ptr<COptions>, delegate: std.ffi.Ptr<CDelegate>)
+        = "TfLiteInterpreterOptionsAddDelegate"
     fn options_delete(options: std.ffi.Ptr<COptions>) = "TfLiteInterpreterOptionsDelete"
     fn interpreter_create(model: std.ffi.Ptr<CModel>, options: std.ffi.Ptr<COptions>)
         -> Option<std.ffi.Ptr<CInterpreter>> = "TfLiteInterpreterCreate"
@@ -34,4 +38,9 @@ pub extern service Library {
     fn byte_size(tensor: std.ffi.Ptr<CTensor>) -> u64 = "TfLiteTensorByteSize"
     fn copy_in(tensor: std.ffi.Ptr<CTensor>, bytes: [u8]) -> i32 = "TfLiteTensorCopyFromBuffer"
     fn copy_out(tensor: std.ffi.Ptr<CTensor>, mut bytes: [u8]) -> i32 = "TfLiteTensorCopyToBuffer"
+
+    // From `coral.c`.
+    fn coral_count() -> i32 = "BeaconCoralCount"
+    fn coral_open() -> Option<std.ffi.Ptr<CDelegate>> = "BeaconCoralOpen"
+    fn coral_close(delegate: std.ffi.Ptr<CDelegate>) = "BeaconCoralClose"
 }

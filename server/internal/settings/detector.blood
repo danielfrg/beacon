@@ -12,8 +12,16 @@ fn parse_detector(doc: toml.Value) -> Option<beacon.detection.Settings> needs { 
         program: std.sys.Env.var("BEACON_DETECTOR") ?? "../detector/detector",
         model: parse_source(table, "model")?,
         labels: parse_source(table, "labels")?,
+        device: parse_device(table)?,
         dir: expand_home(table.get_str("dir") ?? DEFAULT_MODELS)?,
     })
+}
+
+fn parse_device(table: toml.Value) -> str fails { Invalid } {
+    if table.get("device") is .None { return "cpu" }
+    let device = table.get_str("device") ?? ""
+    if device != "cpu" && device != "coral" { fail Invalid { message: "[detector] device is \"cpu\" or \"coral\"" } }
+    device.clone()
 }
 
 /// A link or a file.

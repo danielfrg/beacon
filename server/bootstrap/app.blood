@@ -46,7 +46,7 @@ pub fn frontend(settings: beacon.settings.Settings) -> beacon.inertia.Frontend
     beacon.inertia.built(settings.web)?
 }
 
-/// Runs the whole app, on this machine only: serves until Ctrl-C, and watches the cameras in the
+/// Runs the whole app: serves until Ctrl-C, and watches the cameras in the
 /// background.
 pub fn run(settings: beacon.settings.Settings)
     needs {
@@ -61,9 +61,9 @@ pub fn run(settings: beacon.settings.Settings)
     let signals = std.sys.Signals.open([.Int, .Term])?
     defer signals.close() ?? ()
     // Live video never finishes on its own, so stopping doesn't wait long for it.
-    let (server, handle) = http.BoundServer.bind(http.ServerConfig { port: settings.port, drain_ms: 200 })?
+    let (server, handle) = http.BoundServer.bind(http.ServerConfig { addr: settings.host.bits(), port: settings.port, drain_ms: 200 })?
     defer handle.release()
-    std.sys.Stdio.eprintln("Beacon is listening on http://localhost:${settings.port}")
+    std.sys.Stdio.eprintln("Beacon is listening on http://${settings.host}:${settings.port}")
 
     scope {
         // Stops the workers, and with them ffmpeg, once the server is done.

@@ -1,4 +1,5 @@
-/// Says what is in pictures: `detector MODEL LABELS`. A program of its own, so that Beacon goes on
+/// Says what is in pictures: `detector MODEL LABELS DEVICE`, where the device is
+/// `cpu` or `coral`. A program of its own, so that Beacon goes on
 /// recording when it hangs or crashes.
 ///
 /// First it writes how large the pictures have to be, like `{"width":320,"height":320}`. Then it
@@ -33,10 +34,15 @@ pub fn main() -> u8 {
 
 fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, detector.tflite.Library } fails { Failed } {
     let args = std.os.args()
-    if args.len() != 2 { fail Failed { reason: "needs a model and its labels: detector MODEL LABELS" } }
+    if args.len() != 3 { fail Failed { reason: "needs a model, its labels and a device: detector MODEL LABELS DEVICE" } }
+    let device: detector.tflite.Device = match args[2] {
+        "cpu" => .Cpu,
+        "coral" => .Coral,
+        _ => fail Failed { reason: "the device is cpu or coral, not ${args[2]}" },
+    }
     let text = std.sys.Fs.read_text(args[1]) ?? fail Failed { reason: "can't read the labels ${args[1]}" }
     let labels = parse_labels(text)
-    let model = detector.tflite.Model.load(args[0], THREADS)?
+    let model = detector.tflite.Model.load(args[0], device, THREADS)?
     defer model.close()
 
     write(std.json.encode(Size { width: model.width, height: model.height }))?

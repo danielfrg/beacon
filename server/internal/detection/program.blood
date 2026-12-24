@@ -17,11 +17,11 @@ pub struct Program {
 @derive(std.Json, Copy)
 struct PictureSize { width: u64, height: u64 }
 
-/// Starts the detector with the files of a model and its labels.
-pub fn Program.start(program: str, model: str, labels: str) -> Program
+/// Starts the detector with the files of a model and its labels, on `cpu` or `coral`.
+pub fn Program.start(program: str, model: str, labels: str, device: str) -> Program
     needs { std.sys.Process } fails { Stopped } {
     let cmd = std.sys.command(program)
-    cmd.args = [model.clone(), labels.clone()]
+    cmd.args = [model.clone(), labels.clone(), device.clone()]
     let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped()) catch {
         e => fail Stopped { reason: "$program didn't start: ${e.kind}. `just detector` builds it" }
     }

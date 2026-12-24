@@ -36,8 +36,11 @@ free_percent = 20        # past a max_gb, deletes until this much of it is free:
 #
 # The model and its labels are https:// links, which are downloaded once, or files. This one is small,
 # and works without special hardware. Others have to be .tflite files of the SSD family.
+#
+# A Coral needs its driver, libedgetpu, and a model made for it, like this one's ..._edgetpu.tflite.
 [detector]
 model = "https://github.com/google-coral/test_data/raw/release-frogfish/ssdlite_mobiledet_coco_qat_postprocess.tflite"
 labels = "https://github.com/google-coral/test_data/raw/release-frogfish/coco_labels.txt"
+device = "cpu"                            # optional: "coral" for a Coral
 dir = "~/.cache/beacon/models"            # optional: where downloads are kept
 find = ["person", "cat", "dog", "bird"]   # optional: what to look for, as the labels call it

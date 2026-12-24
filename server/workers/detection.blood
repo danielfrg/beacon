@@ -27,7 +27,7 @@ fn look(settings: beacon.detection.Settings, cameras: [beacon.cameras.Source], r
     fails { beacon.detection.Stopped } {
     let model = beacon.detection.fetch(settings.model, settings.dir)?
     let labels = beacon.detection.fetch(settings.labels, settings.dir)?
-    let program = beacon.detection.Program.start(settings.program, model, labels)?
+    let program = beacon.detection.Program.start(settings.program, model, labels, settings.device)?
     defer beacon.detection.Program.stop(move program)
     beacon.services.Crops.set_side(.Some(program.side))
 

@@ -28,7 +28,7 @@ detector:
 detect photo model labels:
     @ffmpeg -v error -i "{{photo}}" -frames:v 1 -f rawvideo -pix_fmt rgb24 \
         -vf "scale=320:320:force_original_aspect_ratio=decrease,pad=320:320:-1:-1" pipe:1 \
-        | detector/detector "{{model}}" "{{labels}}"
+        | detector/detector "{{model}}" "{{labels}}" cpu
 
 # Run the tests
 test:

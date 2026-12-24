@@ -1,0 +1,13 @@
+# Only what the image is built from.
+*
+!detector
+!server
+!web
+detector/lib
+detector/detector
+server/beacon
+web/dist
+**/.blood
+**/node_modules
+**/.env
+**/.DS_Store

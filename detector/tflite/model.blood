@@ -4,6 +4,10 @@ namespace detector.tflite
 const FLOAT32: i32 = 1
 const UINT8: i32 = 3
 
+/// What a model runs on. Models are made for one or the other.
+@derive(Copy, Eq, Show)
+pub enum Device { Cpu, Coral }
+
 /// A model that looks at one picture at a time.
 @derive(Copy)
 pub struct Model {
@@ -11,10 +15,11 @@ pub struct Model {
     height: u64,
     model: std.ffi.Ptr<CModel>,
     interpreter: std.ffi.Ptr<CInterpreter>,
+    coral: Option<std.ffi.Ptr<CDelegate>>,
 }
 
 /// Loads a `.tflite` file that takes pictures with a byte for each color.
-pub fn Model.load(path: str, threads: i32) -> Model needs { Library } fails { detector.Failed } {
+pub fn Model.load(path: str, device: Device, threads: i32) -> Model needs { Library } fails { detector.Failed } {
     let loaded = provide { std.mem.Arena } {
         let c_path = std.ffi.CStr.from_str(path) catch {
             std.Malformed {} => fail detector.Failed { reason: "not a file name: $path" }
@@ -24,7 +29,11 @@ pub fn Model.load(path: str, threads: i32) -> Model needs { Library } fails { de
     let model = loaded ?? fail detector.Failed { reason: "can't load the model $path" }
     errdefer Library.model_delete(model)
 
+    let coral: Option<std.ffi.Ptr<CDelegate>> = if device == .Coral { .Some(open_coral()?) } else { .None }
+    errdefer { if coral is .Some(c) { Library.coral_close(c) } }
+
     let options = Library.options_create()
+    if coral is .Some(c) { Library.options_add_delegate(options, c) }
     Library.options_set_threads(options, threads)
     let created = Library.interpreter_create(model, options)
     Library.options_delete(options)
@@ -37,7 +46,7 @@ pub fn Model.load(path: str, threads: i32) -> Model needs { Library } fails { de
     let takes_pictures = Library.tensor_type(input) == UINT8 && Library.dim_count(input) == 4
         && Library.dim(input, 0) == 1 && Library.dim(input, 3) == 3
     if !takes_pictures { fail detector.Failed { reason: "the model doesn't take pictures with a byte for each color" } }
-    Model { width: Library.dim(input, 2).to_u64(), height: Library.dim(input, 1).to_u64(), model, interpreter }
+    Model { width: Library.dim(input, 2).to_u64(), height: Library.dim(input, 1).to_u64(), model, interpreter, coral }
 }
 
 /// Runs the model on a picture, and returns each of its outputs.
@@ -55,7 +64,15 @@ pub fn Model.run(m: Model, picture: [u8]) -> Vec<Vec<f32>> needs { Library } fai
 
 pub fn Model.close(m: Model) needs { Library } {
     Library.interpreter_delete(m.interpreter)
+    if m.coral is .Some(c) { Library.coral_close(c) }
     Library.model_delete(m.model)
+}
+
+fn open_coral() -> std.ffi.Ptr<CDelegate> needs { Library } fails { detector.Failed } {
+    let count = Library.coral_count()
+    if count < 0 { fail detector.Failed { reason: "the Coral's driver, libedgetpu, isn't installed" } }
+    if count == 0 { fail detector.Failed { reason: "there is no Coral" } }
+    Library.coral_open() ?? fail detector.Failed { reason: "can't use the Coral. Does another program use it?" }
 }
 
 fn read(tensor: std.ffi.Ptr<CTensor>) -> Vec<f32> needs { Library } fails { detector.Failed } {

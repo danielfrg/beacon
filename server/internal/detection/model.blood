@@ -7,6 +7,8 @@ pub struct Settings {
     /// A `.tflite` file, and the names of what it knows: links or files.
     model: str,
     labels: str,
+    /// What the model is made for: `cpu` or `coral`.
+    device: str,
     /// Where what is behind the links is kept.
     dir: str,
 }

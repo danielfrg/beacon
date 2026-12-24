@@ -38,9 +38,16 @@ comes out for each. It runs `.tflite` models with TensorFlow Lite, a C library t
 
 - `tflite/`: the C functions, and a model that uses them
 - `ssd.blood`: reads the answers of one family of models
+- `tflite/coral.c`: finds the Coral's driver when the detector starts, so that it isn't needed to build
 
 The server runs it from `workers/detection.blood`, with `internal/detection/`. The motion workers leave
 pictures of what moves in `services/crops.blood` and never wait for it, so it can be slow or hang.
+
+## Container
+
+The `Dockerfile` builds everything on Linux, and its `test` stage runs the tests there.
+`.github/workflows/image.yml` does both, checks the image with `scripts/container-smoke.sh` and publishes
+it from `main`.
 
 ## Memory
 

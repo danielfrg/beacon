@@ -66,7 +66,7 @@ test "a file is used as it is, and a link is downloaded only once" {
 }
 
 /// Starts a shell script instead of the detector.
-fn start(script: str) -> Program needs { std.sys.Process } fails { Stopped } { Program.start("sh", "-c", script)? }
+fn start(script: str) -> Program needs { std.sys.Process } fails { Stopped } { Program.start("sh", "-c", script, "cpu")? }
 
 const READY: str = r#"echo '{"width":2,"height":2}'"#
 

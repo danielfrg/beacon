@@ -20,6 +20,9 @@ url = "rtsp://{CAM_USER}:{CAM_PASSWORD}@192.0.2.10/stream"
 test "the port is 8080 unless it is set" {
     assert load_from([FILE], "")?.port == 8080
     assert load_from([FILE, ("BEACON_PORT", "9000")], "")?.port == 9000
+    assert load_from([FILE], "")?.host == std.sys.Ipv4Addr.LOCALHOST
+    assert load_from([FILE, ("BEACON_HOST", "0.0.0.0")], "")?.host == std.sys.Ipv4Addr.UNSPECIFIED
+    assert load_from([FILE, ("BEACON_HOST", "everywhere")], "").is_err()
 }
 
 test "a port that can't be used is refused" {
@@ -133,10 +136,13 @@ test "the detector has a model, and finds what the cameras look for" {
     let .Some(d) = settings.detector else { assert false; return }
     assert d.model == "https://example.com/a.tflite"
     assert d.labels == "/home/me/labels.txt"
+    assert d.device == "cpu"
     assert d.dir == "/home/me/.cache/beacon/models"
     assert settings.cameras[0].find == ["person", "cat", "dog", "bird"]
 
     let vars = [FILE, ("HOME", "/home/me")]
+    let coral = load_from(vars, "$camera$recordings${detector}device = \"coral\"")?
+    assert coral.detector.map({ move d => d.device.clone() }) == .Some("coral")
     let everywhere = load_from(vars, "$camera$recordings${detector}find = [\"car\"]")?
     assert everywhere.cameras[0].find == ["car"]
     let own = load_from(vars, "${camera}find = [\"dog\"]\n$recordings${detector}find = [\"car\"]")?
@@ -145,7 +151,7 @@ test "the detector has a model, and finds what the cameras look for" {
     assert load_from(vars, "$camera$detector").is_err()
     for bad in [
         "[detector]", "[detector]\nmodel = \"/a\"", "[detector]\nmodel = \"http://example.com/a\"\nlabels = \"/b\"",
-        "${detector}find = \"car\"", "${detector}find = [3]",
+        "${detector}find = \"car\"", "${detector}device = \"gpu\"", "${detector}device = 1", "${detector}find = [3]",
     ] {
         assert load_from(vars, "$camera$recordings$bad").is_err()
     }

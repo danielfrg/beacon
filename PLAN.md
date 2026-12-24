@@ -31,16 +31,16 @@ the server with Inertia; the others use the JSON API. Both are defined in `serve
     - [x] The detector: says what is in a photo. For SSD models that TensorFlow Lite can run.
     - [x] Connected to the cameras: color pictures of what moved go in, and what is found is kept. The
       model is a link or a file in `beacon.toml`, and is downloaded once.
+    - [ ] The Coral: written, but not tried with a real one yet.
     - [ ] What was found on the timeline.
     - [ ] YOLO models.
 11. [ ] Following objects from frame to frame, and keeping each as an event with a picture.
 12. [ ] Events in the web client: on the timeline, and as a list.
 
-After that, in an order still to be decided: deployment, the iOS client.
+After that: the iOS client.
 
-The container is built in two stages: one compiles TensorFlow Lite, with `detector/build-tflite.sh`, and
-Beacon. The other has only what runs: Beacon, the detector with its library, `ffmpeg` and the Coral's
-driver. The model isn't in it.
+The container image has only what runs: Beacon, the web client, the detector with its library, `ffmpeg`
+and the Coral's driver. The model isn't in it. GitHub builds it, and publishes it from `main`.
 
 ## Open questions
 

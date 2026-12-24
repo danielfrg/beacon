@@ -19,15 +19,30 @@ dev port="8080":
     # Stop both when one stops.
     while [ "$(jobs -pr | wc -l)" -eq 2 ]; do sleep 0.5; done
 
-# Run the server's tests
+# Build the detector. The first time also TensorFlow Lite, which takes some minutes
+detector:
+    [ -d detector/lib ] || detector/build-tflite.sh
+    cd detector && blood build -o detector
+
+# What the detector sees in a photo, with a model and its labels
+detect photo model labels:
+    @ffmpeg -v error -i "{{photo}}" -frames:v 1 -f rawvideo -pix_fmt rgb24 \
+        -vf "scale=320:320:force_original_aspect_ratio=decrease,pad=320:320:-1:-1" pipe:1 \
+        | detector/detector "{{model}}" "{{labels}}"
+
+# Run the tests
 test:
     cd server && blood test
+    cd detector && blood test --engine vm
 
 # Everything: tests, type checks and lint
 check:
     cd server && blood test
     cd server && blood check
     cd server && blood lint
+    cd detector && blood test --engine vm
+    cd detector && blood check
+    cd detector && blood lint
     cd web && pnpm check
 
 # Build the web client (web/dist) and the server (server/beacon)

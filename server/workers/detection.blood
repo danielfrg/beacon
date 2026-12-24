@@ -1,0 +1,64 @@
+namespace beacon.workers.detection
+
+/// Finds out what moves in front of all cameras, and keeps it next to their recordings. Starts the
+/// detector again when it fails. Runs until the app stops.
+pub fn watch(
+    settings: beacon.detection.Settings, cameras: [beacon.cameras.Source], recordings: beacon.recordings.Settings,
+) needs {
+    beacon.services.Crops, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks,
+} {
+    loop {
+        try { look(settings, cameras, recordings)? } catch {
+            beacon.detection.Stopped { reason } => {
+                beacon.services.Crops.set_side(.None)
+                if std.tasks.scope_cancelled() { return }
+                std.sys.Stdio.eprintln("detector: $reason")
+            }
+        }
+        std.tasks.sleep(std.time.seconds(10)) catch { std.tasks.Cancelled {} => return }
+    }
+}
+
+/// Looks at what moves until the detector fails or the app stops.
+fn look(settings: beacon.detection.Settings, cameras: [beacon.cameras.Source], recordings: beacon.recordings.Settings)
+    needs {
+        beacon.services.Crops, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks,
+    }
+    fails { beacon.detection.Stopped } {
+    let model = beacon.detection.fetch(settings.model, settings.dir)?
+    let labels = beacon.detection.fetch(settings.labels, settings.dir)?
+    let program = beacon.detection.Program.start(settings.program, model, labels)?
+    defer beacon.detection.Program.stop(move program)
+    beacon.services.Crops.set_side(.Some(program.side))
+
+    let sightings: Vec<beacon.detection.Sightings> = []
+    for _ in cameras { sightings.push(beacon.detection.Sightings.new()) }
+    loop {
+        let crop = beacon.services.Crops.take()
+        for i in 0..cameras.len() {
+            let now = if crop is .Some(c) { c.time } else { std.sys.Clock.wall().ns / 1_000_000 }
+            save(recordings, cameras[i].camera.id, sightings[i].take_over(now))
+        }
+        let .Some(c) = crop else {
+            std.tasks.sleep(std.time.millis(50)) catch { std.tasks.Cancelled {} => return }
+            continue
+        }
+        let found = program.look(c.picture)?
+        for i in 0..cameras.len() {
+            if cameras[i].camera.id != c.camera { continue }
+            for d in found {
+                if !cameras[i].find.contains(d.label) { continue }
+                sightings[i].add(d.label, (d.score * 100.0).to_u64(), c.area_of(d), c.time)
+            }
+        }
+    }
+}
+
+fn save(recordings: beacon.recordings.Settings, camera: str, sightings: [beacon.detection.Sighting])
+    needs { std.sys.Fs, std.sys.Stdio } {
+    for s in sightings {
+        beacon.recordings.add_sighting(recordings, camera, s) catch {
+            e => std.sys.Stdio.eprintln("$camera: can't save what was seen: $e")
+        }
+    }
+}

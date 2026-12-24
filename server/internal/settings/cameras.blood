@@ -3,6 +3,8 @@ namespace beacon.settings
 /// Reads the `[[cameras]]` of a configuration file.
 fn parse_cameras(doc: toml.Value) -> Vec<beacon.cameras.Source> needs { std.sys.Env } fails { Invalid } {
     let sources: Vec<beacon.cameras.Source> = []
+    let find_everywhere = default_find()
+    if doc.get_table("detector") is .Some(d) && parse_find(d)? is .Some(labels) { find_everywhere = labels }
     for entry in doc.get_array("cameras") ?? [] {
         let id = entry.get_str("id") ?? ""
         if !is_id(id) { fail Invalid { message: "a camera needs an id of letters, digits, - and _: \"$id\"" } }
@@ -17,8 +19,9 @@ fn parse_cameras(doc: toml.Value) -> Vec<beacon.cameras.Source> needs { std.sys.
             fail Invalid { message: "sound of $id needs to be true or false" }
         }
         let ignore_motion = parse_areas(entry, id)?
+        let find = parse_find(entry)? ?? find_everywhere.clone()
         sources.push(beacon.cameras.Source {
-            camera: beacon.cameras.Camera { id, name }, url, small_url, sound, ignore_motion,
+            camera: beacon.cameras.Camera { id, name }, url, small_url, sound, ignore_motion, find,
         })
     }
     sources

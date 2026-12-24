@@ -30,6 +30,18 @@ There are two sets of routes over the same services:
   the cameras' pictures, live video and recordings from it.
 - `routes/live.blood`: the one API route that streams, because `http.Api` can't.
 
+## Detector
+
+`detector/` is a Blood package and a program of its own: pictures go in through stdin, and a line of JSON
+comes out for each. It runs `.tflite` models with TensorFlow Lite, a C library that
+`detector/build-tflite.sh` builds into `detector/lib/`. No links to models in the code: they are settings.
+
+- `tflite/`: the C functions, and a model that uses them
+- `ssd.blood`: reads the answers of one family of models
+
+The server runs it from `workers/detection.blood`, with `internal/detection/`. The motion workers leave
+pictures of what moves in `services/crops.blood` and never wait for it, so it can be slow or hang.
+
 ## Memory
 
 Low memory use is a goal. Everything kept in memory has a limit, no matter how long Beacon runs, how

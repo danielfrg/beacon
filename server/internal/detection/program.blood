@@ -1,0 +1,72 @@
+namespace beacon.detection
+
+/// How long loading the model can take, and how long looking at a picture.
+const LOADING: u64 = 60_000_000_000
+const LOOKING: u64 = 10_000_000_000
+/// No answer is longer, so memory can't grow past it.
+const MAX_ANSWER: u64 = 65_536
+
+/// The detector (`detector/`), running. It has to be stopped.
+pub struct Program {
+    /// How wide and high its pictures have to be.
+    side: u64,
+    child: std.sys.IoChild,
+    output: std.bytes.Bytes,
+}
+
+@derive(std.Json, Copy)
+struct PictureSize { width: u64, height: u64 }
+
+/// Starts the detector with the files of a model and its labels.
+pub fn Program.start(program: str, model: str, labels: str) -> Program
+    needs { std.sys.Process } fails { Stopped } {
+    let cmd = std.sys.command(program)
+    cmd.args = [model.clone(), labels.clone()]
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped()) catch {
+        e => fail Stopped { reason: "$program didn't start: ${e.kind}. `just detector` builds it" }
+    }
+    let p = Program { side: 0, child: move child, output: std.bytes.Bytes.new() }
+    let size: Result<PictureSize, Stopped> = try p.read_answer<PictureSize>(LOADING)
+    match size {
+        .Ok(s) if s.width == s.height && s.width > 0 && s.width <= 2048 => p.side = s.width,
+        .Ok(_) => {
+            p.stop()
+            fail Stopped { reason: "the model needs pictures that aren't square" }
+        },
+        .Err(e) => {
+            p.stop()
+            fail e.clone()
+        },
+    }
+    p
+}
+
+/// What is in a picture. After a failure the program can't be used anymore.
+pub fn Program.look(mut p: Program, picture: [u8]) -> Vec<Detection> fails { Stopped } {
+    // It answered the last one, so it is waiting for this one.
+    p.child.write_all(picture) catch { e => fail Stopped { reason: "the detector is gone: ${e.kind}" } }
+    p.read_answer<Vec<Detection>>(LOOKING)?
+}
+
+pub fn Program.stop(move p: Program) needs { std.sys.Process } { std.sys.IoChild.abort(move p.child) }
+
+/// Reads a line of JSON.
+fn Program.read_answer<T: std.Json>(mut p: Program, timeout: u64) -> T fails { Stopped } {
+    loop {
+        let end = std.bytes.find(p.output, 0, p.output.len(), b"\n")
+        if end < p.output.len() {
+            let line = std.bytes.to_str(p.output.view_range(0, end)) ?? ""
+            p.output.consume(end + 1)
+            return std.json.decode<T>(line) ?? fail Stopped { reason: "the detector said something else: $line" }
+        }
+        if p.output.len() > MAX_ANSWER { fail Stopped { reason: "the detector said too much" } }
+        let read = try p.child.read_stdout_within(mut p.output, timeout)
+        let errors = std.bytes.Bytes.new()
+        let _ = p.child.read_stderr_within(mut errors, 0) ?? 0
+        match read {
+            .Ok(0) => fail Stopped { reason: "the detector ended: ${(errors.to_str() ?? "").trim()}" },
+            .Ok(_) => {},
+            .Err(e) => fail Stopped { reason: "the detector doesn't answer: ${e.kind}" },
+        }
+    }
+}

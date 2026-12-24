@@ -138,9 +138,14 @@ test "how much moved is kept for each day, as long as the recordings" {
             assert (try activity(settings, "porch", bad)).is_err()
         }
 
+        let area = beacon.motion.Area { left: 1, top: 2, right: 30, bottom: 40 }
+        add_sighting(settings, "porch", beacon.detection.Sighting { time: monday, label: "traffic light", score: 87, area })?
+        assert std.sys.Fs.read_text("/rec/porch/2026-01-05.seen")? == "$monday 87 1 2 30 40 traffic light\n"
+
         std.sys.write_text("/rec/porch/$TUESDAY", "video")?
         clean(settings)?
         assert activity(settings, "porch", "2026-01-05")? == []
+        assert !std.sys.Fs.exists("/rec/porch/2026-01-05.seen")?
         assert activity(settings, "porch", "2026-01-06")? == [tuesday]
     }
 }

@@ -6,6 +6,8 @@ const MOTION: str = ".motion"
 /// How much moved is in a file of its own, because it is far longer, with a line for each ten
 /// seconds in which something did: `<time> <amount>`.
 const ACTIVITY: str = ".activity"
+/// And what it was, if there is a detector: `<time> <score> <left> <top> <right> <bottom> <label>`.
+const SEEN: str = ".seen"
 
 /// Remembers that something moved in front of the camera.
 pub fn add_motion(settings: Settings, camera: str, motion: beacon.motion.Motion)
@@ -17,6 +19,13 @@ pub fn add_motion(settings: Settings, camera: str, motion: beacon.motion.Motion)
 pub fn add_activity(settings: Settings, camera: str, activity: beacon.motion.Activity)
     needs { std.sys.Fs } fails { std.sys.IoError } {
     add_line(settings, camera, activity.time, ACTIVITY, "${activity.time} ${activity.amount}")?
+}
+
+/// Remembers what was seen in front of the camera.
+pub fn add_sighting(settings: Settings, camera: str, s: beacon.detection.Sighting)
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    let area = "${s.area.left} ${s.area.top} ${s.area.right} ${s.area.bottom}"
+    add_line(settings, camera, s.time, SEEN, "${s.time} ${s.score} $area ${s.label}")?
 }
 
 /// Adds to the file of the day `time` is in.
@@ -68,7 +77,8 @@ fn clean_motion(settings: Settings, camera: str) needs { std.sys.Fs } fails { st
     let names = std.sys.Fs.list(settings.camera_dir(camera))?.map({ e => e.name.clone() })
     let .Some(first) = first_recording(names) else { return }
     for name in names {
-        if (is_of_day(name, MOTION) || is_of_day(name, ACTIVITY)) && name[0..10].clone() < first[0..10].clone() {
+        let is_about_motion = is_of_day(name, MOTION) || is_of_day(name, ACTIVITY) || is_of_day(name, SEEN)
+        if is_about_motion && name[0..10].clone() < first[0..10].clone() {
             std.sys.Fs.remove("${settings.camera_dir(camera)}/$name")?
         }
     }

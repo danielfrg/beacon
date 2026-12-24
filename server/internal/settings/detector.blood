@@ -1,0 +1,39 @@
+namespace beacon.settings
+
+const DEFAULT_MODELS: str = "~/.cache/beacon/models"
+
+/// Reads the `[detector]` of a configuration file. Without it, Beacon doesn't find out what moves.
+fn parse_detector(doc: toml.Value) -> Option<beacon.detection.Settings> needs { std.sys.Env } fails { Invalid } {
+    let table = doc.get_table("detector") ?? return .None
+    if doc.get_table("recordings") is .None {
+        fail Invalid { message: "[detector] needs [recordings]: what it finds is kept next to them" }
+    }
+    .Some(beacon.detection.Settings {
+        program: std.sys.Env.var("BEACON_DETECTOR") ?? "../detector/detector",
+        model: parse_source(table, "model")?,
+        labels: parse_source(table, "labels")?,
+        dir: expand_home(table.get_str("dir") ?? DEFAULT_MODELS)?,
+    })
+}
+
+/// A link or a file.
+fn parse_source(table: toml.Value, name: str) -> str needs { std.sys.Env } fails { Invalid } {
+    let source = table.get_str(name) ?? ""
+    if source.is_empty() { fail Invalid { message: "[detector] needs a $name: an https:// link or a file" } }
+    if source.starts_with("https://") { source } else { expand_home(source)? }
+}
+
+fn default_find() -> Vec<str> { ["person", "cat", "dog", "bird"] }
+
+/// What to look for, as the labels of the model call it. `.None` when it isn't set.
+fn parse_find(table: toml.Value) -> Option<Vec<str>> fails { Invalid } {
+    if table.get("find") is .None { return .None }
+    let wrong = "find needs to be a list, like [\"person\"]"
+    let list = table.get_array("find") ?? fail Invalid { message: wrong }
+    let labels: Vec<str> = []
+    for item in list {
+        let .Str(label) = item else { fail Invalid { message: wrong } }
+        labels.push(label.clone())
+    }
+    .Some(labels)
+}

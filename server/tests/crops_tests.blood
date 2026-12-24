@@ -1,0 +1,26 @@
+namespace beacon.tests
+
+fn crop(camera: str, time: i64) -> beacon.detection.Crop {
+    beacon.detection.Crop {
+        camera: camera.clone(), time, picture: [], frame: beacon.frames.Size { width: 1, height: 1 },
+        square: beacon.frames.Square { left: 0, top: 0, side: 1 },
+    }
+}
+
+test "only the newest picture of each camera waits for the detector, in turns" {
+    provide { beacon.services.Crops.InMemory } {
+        assert beacon.services.Crops.side() is .None
+        beacon.services.Crops.set_side(.Some(320))
+        assert beacon.services.Crops.side() == .Some(320)
+        for (camera, time) in [("porch", 1i64), ("garden", 2), ("porch", 3), ("porch", 4)] {
+            beacon.services.Crops.put(crop(camera, time))
+        }
+        let taken: Vec<i64> = []
+        while beacon.services.Crops.take() is .Some(c) { taken.push(c.time) }
+        assert taken == [4, 2]
+
+        beacon.services.Crops.put(crop("porch", 5))
+        beacon.services.Crops.set_side(.None)
+        assert beacon.services.Crops.take() is .None
+    }
+}

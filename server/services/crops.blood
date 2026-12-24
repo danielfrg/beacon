@@ -1,0 +1,44 @@
+namespace beacon.services
+
+/// What the model has to look at next: the newest picture of each camera where something moves. When
+/// the model is slower than the cameras, or hangs, it misses some, and nobody has to wait for it.
+pub shareable service Crops {
+    /// How wide and high the pictures have to be. `.None` when there is no model running.
+    fn side() -> Option<u64>
+    fn set_side(side: Option<u64>)
+    fn put(move crop: beacon.detection.Crop)
+    fn take() -> Option<beacon.detection.Crop>
+}
+
+struct Waiting { side: Option<u64>, crops: Vec<beacon.detection.Crop> }
+
+pub layer Crops.InMemory: Crops {
+    let waiting: std.sync.Shared<std.sync.Mutex<Waiting>> =
+        std.sync.Shared.new_mutex<Waiting>(Waiting { side: .None, crops: [] })
+
+    fn side() -> Option<u64> { std.sync.Shared.with_mutex(waiting, { mut w => w.side }) }
+    fn set_side(side: Option<u64>) {
+        std.sync.Shared.with_mutex(waiting, { mut w =>
+            w.side = side
+            w.crops.clear()
+        })
+    }
+    fn put(move crop: beacon.detection.Crop) {
+        std.sync.Shared.with_mutex(waiting, { mut w =>
+            // In the place of the one before, so every camera gets its turn.
+            for i in 0..w.crops.len() {
+                if w.crops[i].camera == crop.camera {
+                    w.crops[i] = move crop
+                    return
+                }
+            }
+            w.crops.push(move crop)
+        })
+    }
+    fn take() -> Option<beacon.detection.Crop> {
+        std.sync.Shared.with_mutex(waiting, { mut w => {
+            let crop: Option<beacon.detection.Crop> = try { w.crops.remove(0)? }
+            crop
+        } })
+    }
+}

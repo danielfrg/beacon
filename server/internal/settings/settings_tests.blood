@@ -122,3 +122,31 @@ test "a camera can have a small video, and areas where motion doesn't count" {
         assert load_from([FILE], "$camera$bad").is_err()
     }
 }
+
+test "the detector has a model, and finds what the cameras look for" {
+    let camera = "[[cameras]]\nid = \"a\"\nurl = \"rtsp://192.0.2.10/\"\n"
+    let recordings = "[recordings]\ndir = \"/media\"\n"
+    let detector = "[detector]\nmodel = \"https://example.com/a.tflite\"\nlabels = \"~/labels.txt\"\n"
+    assert load_from([FILE], "$camera$recordings")?.detector is .None
+
+    let settings = load_from([FILE, ("HOME", "/home/me")], "$camera$recordings$detector")?
+    let .Some(d) = settings.detector else { assert false; return }
+    assert d.model == "https://example.com/a.tflite"
+    assert d.labels == "/home/me/labels.txt"
+    assert d.dir == "/home/me/.cache/beacon/models"
+    assert settings.cameras[0].find == ["person", "cat", "dog", "bird"]
+
+    let vars = [FILE, ("HOME", "/home/me")]
+    let everywhere = load_from(vars, "$camera$recordings${detector}find = [\"car\"]")?
+    assert everywhere.cameras[0].find == ["car"]
+    let own = load_from(vars, "${camera}find = [\"dog\"]\n$recordings${detector}find = [\"car\"]")?
+    assert own.cameras[0].find == ["dog"]
+
+    assert load_from(vars, "$camera$detector").is_err()
+    for bad in [
+        "[detector]", "[detector]\nmodel = \"/a\"", "[detector]\nmodel = \"http://example.com/a\"\nlabels = \"/b\"",
+        "${detector}find = \"car\"", "${detector}find = [3]",
+    ] {
+        assert load_from(vars, "$camera$recordings$bad").is_err()
+    }
+}

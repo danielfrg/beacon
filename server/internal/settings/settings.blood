@@ -14,6 +14,8 @@ pub struct Settings {
     cameras: Vec<beacon.cameras.Source>,
     /// From the same file. `.None` to not record.
     recordings: Option<beacon.recordings.Settings>,
+    /// From the same file. `.None` to not find out what moves.
+    detector: Option<beacon.detection.Settings>,
 }
 
 /// Something is set to a value Beacon can't use.
@@ -33,6 +35,7 @@ pub fn load() -> Settings needs { std.sys.Env, std.sys.Fs } fails { Invalid } {
         vite: std.sys.Env.var("BEACON_VITE"),
         cameras: parse_cameras(doc)?,
         recordings: parse_recordings(doc)?,
+        detector: parse_detector(doc)?,
     }
 }
 

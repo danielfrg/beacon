@@ -1,0 +1,37 @@
+namespace detector
+
+test "labels have a number, or are counted" {
+    let numbered = parse_labels("0  person\n16  cat\n9  traffic light\n\n")
+    assert numbered.get(0)? == "person"
+    assert numbered.get(16)? == "cat"
+    assert numbered.get(9)? == "traffic light"
+    assert numbered.len() == 3
+    let counted = parse_labels("person\ntraffic light\n")
+    assert counted.get(0)? == "person"
+    assert counted.get(1)? == "traffic light"
+}
+
+/// What an SSD model answers for a sure person, an unsure cat, something without a name, and a cat
+/// past the end.
+fn answers(count: f32) -> Vec<Vec<f32>> {
+    [
+        [0.1, 0.2, 1.1, 0.4, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 0.5, 0.5],
+        [0.0, 16.0, 70.0, 16.0],
+        [0.9, 0.3, 0.9, 0.9],
+        [count],
+    ]
+}
+
+test "what the model is sure of is found" {
+    let labels = parse_labels("0 person\n16 cat")
+    let found = read_ssd(answers(3.0), labels)?
+    assert std.json.encode(found) == r#"[{"label":"person","score":0.9,"left":0.2,"top":0.1,"right":0.4,"bottom":1.0}]"#
+    assert read_ssd(answers(4.0), labels)?.len() == 2
+    assert read_ssd(answers(0.0), labels)?.is_empty()
+}
+
+test "other models are refused" {
+    let labels = parse_labels("0 person")
+    assert (try read_ssd([[0.5, 0.5]], labels)).is_err()
+    assert (try read_ssd([[0.5], [0.0], [0.9], [1.0]], labels)).is_err()
+}

@@ -1,0 +1,15 @@
+namespace detector
+
+/// The names in a file of labels, by number. A line is a name, or a number and a name: `16  cat`.
+fn parse_labels(text: str) -> std.Map<u64, str> {
+    let labels = std.Map.new<u64, str>()
+    let line_number = 0u64
+    for line in std.text.lines(text) {
+        let words = line.trim().split_whitespace()
+        let number: Option<u64> = if words.len() > 1 { try { std.num.parse_u64(words[0])? } } else { .None }
+        let name = if number is .Some(_) { line.trim()[words[0].len()..].trim() } else { line.trim() }
+        if !name.is_empty() { labels.insert(number ?? line_number, name.clone()) }
+        line_number += 1
+    }
+    labels
+}

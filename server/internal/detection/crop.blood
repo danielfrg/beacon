@@ -1,0 +1,52 @@
+/// Finds out what moves, with a model.
+namespace beacon.detection
+
+/// The part of a frame where something moved, for the model to look at.
+pub struct Crop {
+    camera: str,
+    /// When, in milliseconds since 1970.
+    time: i64,
+    picture: Vec<u8>,
+    /// Where it is in the frame.
+    square: beacon.frames.Square,
+    frame: beacon.frames.Size,
+}
+
+/// The square around `area` that the model looks at, with room around it, because models know things
+/// by what is around them too. At least `min` pixels, so nothing is made larger than it is.
+pub fn square_around(area: beacon.motion.Area, frame: beacon.frames.Size, min: u64) -> beacon.frames.Square {
+    let (left, right) = (area.left * frame.width / 100, area.right * frame.width / 100)
+    let (top, bottom) = (area.top * frame.height / 100, area.bottom * frame.height / 100)
+    let wanted = std.num.max(right - left, bottom - top) * 3 / 2
+    let side = std.num.min(std.num.max(wanted, min), std.num.max(frame.width, frame.height)).to_i64()
+    beacon.frames.Square {
+        left: place((left + right).to_i64() / 2, side, frame.width.to_i64()),
+        top: place((top + bottom).to_i64() / 2, side, frame.height.to_i64()),
+        side,
+    }
+}
+
+/// Where a side has to start to have `center` in the middle, but inside of `length` if it fits.
+fn place(center: i64, side: i64, length: i64) -> i64 {
+    if side >= length { return (length - side) / 2 }
+    std.num.max(0, std.num.min(length - side, center - side / 2))
+}
+
+/// Something the model saw. Where it is goes from 0, at the left and the top of the picture, to 1.
+@derive(std.Json, Show)
+pub struct Detection { label: str, score: f64, left: f64, top: f64, right: f64, bottom: f64 }
+
+/// Where a detection is in the whole frame, in percent.
+pub fn Crop.area_of(c: Crop, d: Detection) -> beacon.motion.Area {
+    let (left, top) = (c.square.left.to_f64(), c.square.top.to_f64())
+    let side = c.square.side.to_f64()
+    beacon.motion.Area {
+        left: percent(left + d.left * side, c.frame.width), top: percent(top + d.top * side, c.frame.height),
+        right: percent(left + d.right * side, c.frame.width), bottom: percent(top + d.bottom * side, c.frame.height),
+    }
+}
+
+fn percent(at: f64, length: u64) -> u64 {
+    let percent = at * 100.0 / length.to_f64()
+    if percent <= 0.0 { 0 } else if percent >= 100.0 { 100 } else { (percent + 0.5).to_u64() }
+}

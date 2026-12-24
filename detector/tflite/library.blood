@@ -1,0 +1,37 @@
+/// Runs models with TensorFlow Lite.
+namespace detector.tflite
+
+// Only TensorFlow Lite knows what is in these. Beacon keeps where they are.
+
+@repr(C) @derive(Copy)
+struct CModel { unused: u8 }
+@repr(C) @derive(Copy)
+struct COptions { unused: u8 }
+@repr(C) @derive(Copy)
+struct CInterpreter { unused: u8 }
+@repr(C) @derive(Copy)
+struct CTensor { unused: u8 }
+
+/// The C functions, from `tensorflow/lite/c/c_api.h`. Those that return a number return 0 when all
+/// is well.
+pub extern service Library {
+    fn model_from_file(path: std.ffi.CStr) -> Option<std.ffi.Ptr<CModel>> = "TfLiteModelCreateFromFile"
+    fn model_delete(model: std.ffi.Ptr<CModel>) = "TfLiteModelDelete"
+    fn options_create() -> std.ffi.Ptr<COptions> = "TfLiteInterpreterOptionsCreate"
+    fn options_set_threads(options: std.ffi.Ptr<COptions>, count: i32) = "TfLiteInterpreterOptionsSetNumThreads"
+    fn options_delete(options: std.ffi.Ptr<COptions>) = "TfLiteInterpreterOptionsDelete"
+    fn interpreter_create(model: std.ffi.Ptr<CModel>, options: std.ffi.Ptr<COptions>)
+        -> Option<std.ffi.Ptr<CInterpreter>> = "TfLiteInterpreterCreate"
+    fn interpreter_delete(interpreter: std.ffi.Ptr<CInterpreter>) = "TfLiteInterpreterDelete"
+    fn allocate(interpreter: std.ffi.Ptr<CInterpreter>) -> i32 = "TfLiteInterpreterAllocateTensors"
+    fn invoke(interpreter: std.ffi.Ptr<CInterpreter>) -> i32 = "TfLiteInterpreterInvoke"
+    fn input(interpreter: std.ffi.Ptr<CInterpreter>, i: i32) -> std.ffi.Ptr<CTensor> = "TfLiteInterpreterGetInputTensor"
+    fn output_count(interpreter: std.ffi.Ptr<CInterpreter>) -> i32 = "TfLiteInterpreterGetOutputTensorCount"
+    fn output(interpreter: std.ffi.Ptr<CInterpreter>, i: i32) -> std.ffi.Ptr<CTensor> = "TfLiteInterpreterGetOutputTensor"
+    fn tensor_type(tensor: std.ffi.Ptr<CTensor>) -> i32 = "TfLiteTensorType"
+    fn dim_count(tensor: std.ffi.Ptr<CTensor>) -> i32 = "TfLiteTensorNumDims"
+    fn dim(tensor: std.ffi.Ptr<CTensor>, i: i32) -> i32 = "TfLiteTensorDim"
+    fn byte_size(tensor: std.ffi.Ptr<CTensor>) -> u64 = "TfLiteTensorByteSize"
+    fn copy_in(tensor: std.ffi.Ptr<CTensor>, bytes: [u8]) -> i32 = "TfLiteTensorCopyFromBuffer"
+    fn copy_out(tensor: std.ffi.Ptr<CTensor>, mut bytes: [u8]) -> i32 = "TfLiteTensorCopyToBuffer"
+}

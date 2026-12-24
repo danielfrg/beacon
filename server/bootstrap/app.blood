@@ -2,7 +2,7 @@ namespace beacon.bootstrap
 
 /// The app: the routes, the handlers that answer them and the services the handlers use.
 /// `main` adds what depends on the settings: the cameras and the frontend.
-pub bundle App = { beacon.routes.WithLive, beacon.routes.Web.App, WebHandlers, ApiHandlers, beacon.services.Pictures.InMemory, beacon.services.Videos.InMemory }
+pub bundle App = { beacon.routes.WithLive, beacon.routes.Web.App, WebHandlers, ApiHandlers, beacon.services.Pictures.InMemory, beacon.services.Videos.InMemory, beacon.services.Crops.InMemory }
 
 /// Sends each web route to its handler.
 pub layer WebHandlers: beacon.routes.Web
@@ -50,7 +50,7 @@ pub fn frontend(settings: beacon.settings.Settings) -> beacon.inertia.Frontend
 /// background.
 pub fn run(settings: beacon.settings.Settings)
     needs {
-        http.Exchange, beacon.services.Pictures, beacon.services.Videos, std.tasks.Tasks,
+        http.Exchange, beacon.services.Pictures, beacon.services.Videos, beacon.services.Crops, std.tasks.Tasks,
         std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio, std.sys.Process, std.sys.Fs,
     }
     fails { std.sys.IoError, http.RouteConflict } {
@@ -78,6 +78,11 @@ pub fn run(settings: beacon.settings.Settings)
         }
         workers.push_linear(fork {
             if settings.recordings is .Some(r) { beacon.workers.recordings.clean(r) }
+        })
+        workers.push_linear(fork {
+            if settings.recordings is .Some(r) && settings.detector is .Some(d) {
+                beacon.workers.detection.watch(d, settings.cameras, r)
+            }
         })
         defer workers.drain_with({ move w => std.tasks.Task.cancel(move w) })
         // Parts of the http package Beacon doesn't use.

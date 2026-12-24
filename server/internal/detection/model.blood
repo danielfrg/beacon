@@ -1,0 +1,66 @@
+namespace beacon.detection
+
+/// `[detector]` in the configuration file.
+pub struct Settings {
+    /// The program that runs the model.
+    program: str,
+    /// A `.tflite` file, and the names of what it knows: links or files.
+    model: str,
+    labels: str,
+    /// Where what is behind the links is kept.
+    dir: str,
+}
+
+/// There is nothing that says what moves, for now.
+@derive(Eq, Show)
+pub struct Stopped { reason: str }
+
+/// Models for a camera are a few megabytes.
+const MAX_SIZE: str = "500M"
+const TEN_MINUTES: u64 = 600_000_000_000
+
+/// The file `source` is about. A link is downloaded, but only once: its file is kept in `dir`.
+pub fn fetch(source: str, dir: str) -> str needs { std.sys.Fs, std.sys.Process } fails { Stopped } {
+    if !source.starts_with("https://") { return source.clone() }
+    let path = "$dir/${file_name(source)}"
+    if std.sys.Fs.exists(path) ?? false { return path }
+    std.sys.Fs.make_dir_all(dir) catch { e => fail Stopped { reason: "can't make the folder $dir: ${e.kind}" } }
+    download(source, "$path.part")?
+    // Only now, so that half a file is never used.
+    std.sys.Fs.rename("$path.part", path) catch { e => fail Stopped { reason: "can't write $path: ${e.kind}" } }
+    path
+}
+
+/// The name for what is behind a link: another link never has the same.
+fn file_name(link: str) -> str {
+    let hash = std.crypto.sha256(std.bytes.of_str(link))
+    let name = std.bytes.Bytes.new()
+    for i in 0..6 { name.push_hex(hash[i].to_u64(), 2, .Lower) }
+    name.push_byte('-')
+    let last = link.split("?")[0].split("/")
+    for c in std.bytes.of_str(last[last.len() - 1]) {
+        let is_plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-'
+        name.push_byte(if is_plain { c } else { '_' })
+    }
+    name.to_str() ?? ""
+}
+
+fn download(link: str, path: str) needs { std.sys.Process } fails { Stopped } {
+    let cmd = std.sys.command("curl")
+    cmd.args = [
+        "--fail", "--silent", "--show-error", "--location", "--globoff", "--proto", "=https",
+        "--max-filesize", MAX_SIZE, "--output", path.clone(), "--url", link.clone(),
+    ]
+    let options = std.sys.SpawnOptions { stdin: .Null, ..std.sys.SpawnOptions.piped() }
+    let curl = std.sys.spawn_io(cmd, options) catch { e => fail Stopped { reason: "curl didn't start: ${e.kind}" } }
+    // It writes nothing there, so this waits until it is done.
+    let output = std.bytes.Bytes.new()
+    if (try curl.read_stdout_within(mut output, TEN_MINUTES)).is_err() {
+        std.sys.IoChild.abort(move curl)
+        fail Stopped { reason: "can't download $link: it takes too long" }
+    }
+    let errors = std.bytes.Bytes.new()
+    let _ = curl.read_stderr_within(mut errors, 1_000_000_000) ?? 0
+    let exit = std.sys.IoChild.close_exit(move curl) catch { e => fail Stopped { reason: "curl: ${e.kind}" } }
+    if !(exit is .Code { code: 0 }) { fail Stopped { reason: "can't download $link: ${(errors.to_str() ?? "").trim()}" } }
+}

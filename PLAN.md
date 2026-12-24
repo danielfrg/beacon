@@ -26,16 +26,25 @@ the server with Inertia; the others use the JSON API. Both are defined in `serve
 
 9. [x] Motion, without a model: found in the camera's small stream, kept next to the recordings and
    shown on the timeline, with bars for how much moved.
-10. [ ] The model, in a small program of its own, so that recording goes on when it hangs. The same
-    model Frigate uses, SSDLite MobileDet: the CPU version while developing, the Coral version later.
+10. [ ] The model, in a small program of its own, so that recording goes on when it hangs. By default
+    the one Frigate uses, SSDLite MobileDet: the CPU version while developing, the Coral version later.
+    - [x] The detector: says what is in a photo. For SSD models that TensorFlow Lite can run.
+    - [x] Connected to the cameras: color pictures of what moved go in, and what is found is kept. The
+      model is a link or a file in `beacon.toml`, and is downloaded once.
+    - [ ] What was found on the timeline.
+    - [ ] YOLO models.
 11. [ ] Following objects from frame to frame, and keeping each as an event with a picture.
 12. [ ] Events in the web client: on the timeline, and as a list.
 
 After that, in an order still to be decided: deployment, the iOS client.
 
+The container is built in two stages: one compiles TensorFlow Lite, with `detector/build-tflite.sh`, and
+Beacon. The other has only what runs: Beacon, the detector with its library, `ffmpeg` and the Coral's
+driver. The model isn't in it.
+
 ## Open questions
 
-Beacon runs `ffmpeg` for video. Blood has no packages for WebRTC, nor for running detection models.
+Beacon runs `ffmpeg` for video. Blood has no package for WebRTC.
 
 - **Live view:** is about a second of delay good enough, or do we need WebRTC?
-- **Detection:** does Blood work with TensorFlow Lite's C library, and that with the Coral?
+- **Detection:** does the detector work with the Coral?

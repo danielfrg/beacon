@@ -1,0 +1,103 @@
+namespace beacon.detection
+
+const FRAME: beacon.frames.Size = beacon.frames.Size { width: 640, height: 480 }
+
+test "the model looks at what moved, with room around it" {
+    // 192 by 144 pixels around the middle.
+    let small = square_around(beacon.motion.Area { left: 35, top: 35, right: 65, bottom: 65 }, FRAME, 100)
+    assert small == beacon.frames.Square { left: 176, top: 96, side: 288 }
+    // Never less than the model needs, and inside of the frame.
+    let corner = square_around(beacon.motion.Area { left: 0, top: 95, right: 5, bottom: 100 }, FRAME, 320)
+    assert corner == beacon.frames.Square { left: 0, top: 160, side: 320 }
+    // All of it, with bars above and below.
+    let all = square_around(beacon.motion.Area { left: 0, top: 0, right: 100, bottom: 100 }, FRAME, 320)
+    assert all == beacon.frames.Square { left: 0, top: -80, side: 640 }
+}
+
+test "what is found is placed in the whole frame" {
+    let crop = Crop {
+        camera: "porch", time: 0, picture: [], frame: FRAME,
+        square: beacon.frames.Square { left: 320, top: 160, side: 320 },
+    }
+    let found = Detection { label: "cat", score: 0.9, left: 0.5, top: 0.0, right: 1.2, bottom: 0.5 }
+    assert crop.area_of(found) == beacon.motion.Area { left: 75, top: 33, right: 100, bottom: 67 }
+}
+
+const HERE: beacon.motion.Area = beacon.motion.Area { left: 1, top: 2, right: 3, bottom: 4 }
+const THERE: beacon.motion.Area = beacon.motion.Area { left: 5, top: 6, right: 7, bottom: 8 }
+
+test "what is in enough pictures was seen, where the model was most sure" {
+    let s = Sightings.new()
+    assert s.take_over(20_000).is_empty()
+    s.add("person", 60, HERE, 20_000)
+    s.add("person", 80, THERE, 20_200)
+    s.add("cat", 90, HERE, 20_200)
+    s.add("person", 70, HERE, 20_400)
+    assert s.take_over(29_999).is_empty()
+    assert s.take_over(30_000) == [Sighting { time: 20_000, label: "person", score: 80, area: THERE }]
+    assert s.take_over(40_000).is_empty()
+}
+
+test "two in the same picture are still one picture" {
+    let s = Sightings.new()
+    for now in [20_000i64, 20_200] {
+        s.add("person", 60, HERE, now)
+        s.add("person", 60, THERE, now)
+    }
+    assert s.take_over(30_000).is_empty()
+}
+
+test "every link has a file of its own" {
+    let name = file_name("https://example.com/v1/my%20model.tflite?download=true")
+    assert name.ends_with("-my_20model.tflite")
+    assert name.len() == 12 + "-my_20model.tflite".len()
+    assert name != file_name("https://example.com/v2/my%20model.tflite?download=true")
+    assert !file_name("https://example.com/../..").contains("/")
+}
+
+test "a file is used as it is, and a link is downloaded only once" {
+    provide { std.sys.MemFs, std.sys.SystemProcess } {
+        assert fetch("/models/a.tflite", "/cache")? == "/models/a.tflite"
+        let link = "https://example.com/a.tflite"
+        std.sys.Fs.make_dir_all("/cache")?
+        std.sys.write_text("/cache/${file_name(link)}", "model")?
+        assert fetch(link, "/cache")? == "/cache/${file_name(link)}"
+    }
+}
+
+/// Starts a shell script instead of the detector.
+fn start(script: str) -> Program needs { std.sys.Process } fails { Stopped } { Program.start("sh", "-c", script)? }
+
+const READY: str = r#"echo '{"width":2,"height":2}'"#
+
+test "the detector says what is in a picture" {
+    provide { std.sys.SystemProcess } {
+        let answer = r#"[{"label":"cat","score":0.75,"left":0,"top":0.25,"right":0.5,"bottom":1}]"#
+        let p = start("$READY; head -c 12 >/dev/null; echo '$answer'; head -c 12 >/dev/null; echo '[]'")?
+        defer Program.stop(move p)
+        assert p.side == 2
+        let found = p.look(std.Vec.filled(12, 0u8))?
+        assert found.len() == 1 && found[0].label == "cat" && found[0].score == 0.75
+        assert p.look(std.Vec.filled(12, 0u8))?.is_empty()
+        // It is gone now.
+        assert (try p.look(std.Vec.filled(12, 0u8))).is_err()
+    }
+}
+
+test "a detector that doesn't work says why" {
+    provide { std.sys.SystemProcess } {
+        for (script, reason) in [
+            ("echo 'no such model' >&2; exit 1", "no such model"), ("echo hello", "hello"),
+            (r#"echo '{"width":2,"height":3}'"#, "square"),
+        ] {
+            let started = try start(script)
+            match started {
+                .Ok(p) => {
+                    p.stop()
+                    assert false
+                },
+                .Err(e) => assert e.reason.contains(reason),
+            }
+        }
+    }
+}

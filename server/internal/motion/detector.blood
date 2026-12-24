@@ -20,6 +20,8 @@ const LEARNING: u64 = 10
 @derive(Copy, Eq, Show)
 pub struct Area { left: u64, top: u64, right: u64, bottom: u64 }
 
+const NOWHERE: Area = Area { left: WIDTH, top: HEIGHT, right: 0, bottom: 0 }
+
 /// Looks for motion in the frames of one camera. Its memory never grows.
 pub struct Detector {
     /// The pixels to leave out.
@@ -29,6 +31,8 @@ pub struct Detector {
     changed: Vec<bool>,
     /// Pixels to visit while measuring something that changed.
     waiting: Vec<u64>,
+    /// Where something moved in the last frame, in pixels.
+    moved: Area,
     frames: u64,
 }
 
@@ -44,7 +48,7 @@ pub fn Detector.new(ignore: [Area]) -> Detector {
             ignored.push(is_ignored)
         }
     }
-    Detector { ignored, background: [], changed: [], waiting: [], frames: 0 }
+    Detector { ignored, background: [], changed: [], waiting: [], moved: NOWHERE, frames: 0 }
 }
 
 /// How much moves in `frame`, the brightness of each pixel, compared to the ones before: in hundredths
@@ -67,6 +71,14 @@ pub fn Detector.moving(mut d: Detector, frame: [u8]) -> u64 {
     for i in 0..frame.len() { d.background[i] += (frame[i].to_i32() * 256 - d.background[i]) / speed }
     d.frames += 1
     pixels * 10_000 / (WIDTH * HEIGHT)
+}
+
+/// Where something moved in the last frame, when something did.
+pub fn Detector.area(d: Detector) -> Area {
+    Area {
+        left: d.moved.left * 100 / WIDTH, top: d.moved.top * 100 / HEIGHT,
+        right: (d.moved.right * 100 + WIDTH - 1) / WIDTH, bottom: (d.moved.bottom * 100 + HEIGHT - 1) / HEIGHT,
+    }
 }
 
 /// Marks the pixels that changed, and returns how many.
@@ -100,14 +112,17 @@ fn Detector.shift(d: Detector, frame: [u8]) -> i32 {
 /// How many pixels the things that changed have, without the noise. Uses up the marks.
 fn Detector.pixels(mut d: Detector) -> u64 {
     let total = 0u64
+    d.moved = NOWHERE
     for start in 0..d.changed.len() {
         if !d.changed[start] { continue }
         d.changed[start] = false
         d.waiting.push(start)
         let pixels = 0u64
+        let thing = NOWHERE
         while (try d.waiting.pop()) is .Ok(at) {
             pixels += 1
             let (x, y) = (at % WIDTH, at / WIDTH)
+            thing = thing.with(Area { left: x, top: y, right: x + 1, bottom: y + 1 })
             // The pixels around it that changed too.
             for near_y in std.u64.saturating_sub(y, 1)..std.num.min(y + 2, HEIGHT) {
                 for near_x in std.u64.saturating_sub(x, 1)..std.num.min(x + 2, WIDTH) {
@@ -119,7 +134,18 @@ fn Detector.pixels(mut d: Detector) -> u64 {
                 }
             }
         }
-        if pixels >= MIN_PIXELS { total += pixels }
+        if pixels >= MIN_PIXELS {
+            total += pixels
+            d.moved = d.moved.with(thing)
+        }
     }
     total
+}
+
+/// The area around both.
+fn Area.with(a: Area, b: Area) -> Area {
+    Area {
+        left: std.num.min(a.left, b.left), top: std.num.min(a.top, b.top),
+        right: std.num.max(a.right, b.right), bottom: std.num.max(a.bottom, b.bottom),
+    }
 }

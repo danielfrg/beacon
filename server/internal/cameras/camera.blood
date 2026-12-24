@@ -20,4 +20,6 @@ pub struct Source {
     sound: bool,
     /// Where motion doesn't count.
     ignore_motion: Vec<beacon.motion.Area>,
+    /// What the detector looks for.
+    find: Vec<str>,
 }

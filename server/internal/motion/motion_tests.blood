@@ -37,6 +37,13 @@ test "the amount is the part of the picture that moves" {
     assert d.moving(room(100, 150, 80)) == 83
 }
 
+test "the area is around everything that moves" {
+    let d = ready([])
+    // From 50 to 58 of 320, and from 90 to 96 of 180.
+    assert d.moving(room(100, 50, 8)) > 0
+    assert d.area() == Area { left: 15, top: 50, right: 19, bottom: 54 }
+}
+
 test "what stays becomes part of the room" {
     let d = ready([])
     assert d.moving(room(100, 50, 8)) > 0

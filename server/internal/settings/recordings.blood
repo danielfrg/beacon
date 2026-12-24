@@ -44,12 +44,12 @@ fn parse_whole(table: toml.Value, name: str, min: i64, max: i64) -> Option<u64> 
     .Some(number.to_u64())
 }
 
-/// The absolute folder `dir` means, where `~` is the user's.
+/// The absolute folder or file `dir` means, where `~` is the user's.
 fn expand_home(dir: str) -> str needs { std.sys.Env } fails { Invalid } {
     if dir.starts_with("~/") {
         let home = std.sys.Env.var("HOME") ?? fail Invalid { message: "HOME is not set, and $dir needs it" }
         return "$home${dir[1..dir.len()]}"
     }
-    if !dir.starts_with("/") { fail Invalid { message: "recordings need a dir that starts with / or ~/: \"$dir\"" } }
+    if !dir.starts_with("/") { fail Invalid { message: "a dir or a file needs to start with / or ~/: \"$dir\"" } }
     dir.clone()
 }

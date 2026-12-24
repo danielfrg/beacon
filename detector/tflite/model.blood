@@ -1,0 +1,72 @@
+namespace detector.tflite
+
+/// Types of numbers, from `TfLiteType`.
+const FLOAT32: i32 = 1
+const UINT8: i32 = 3
+
+/// A model that looks at one picture at a time.
+@derive(Copy)
+pub struct Model {
+    width: u64,
+    height: u64,
+    model: std.ffi.Ptr<CModel>,
+    interpreter: std.ffi.Ptr<CInterpreter>,
+}
+
+/// Loads a `.tflite` file that takes pictures with a byte for each color.
+pub fn Model.load(path: str, threads: i32) -> Model needs { Library } fails { detector.Failed } {
+    let loaded = provide { std.mem.Arena } {
+        let c_path = std.ffi.CStr.from_str(path) catch {
+            std.Malformed {} => fail detector.Failed { reason: "not a file name: $path" }
+        }
+        Library.model_from_file(c_path)
+    }
+    let model = loaded ?? fail detector.Failed { reason: "can't load the model $path" }
+    errdefer Library.model_delete(model)
+
+    let options = Library.options_create()
+    Library.options_set_threads(options, threads)
+    let created = Library.interpreter_create(model, options)
+    Library.options_delete(options)
+    let interpreter = created ?? fail detector.Failed { reason: "can't run the model $path" }
+    errdefer Library.interpreter_delete(interpreter)
+    if Library.allocate(interpreter) != 0 { fail detector.Failed { reason: "the model can't run here. Is it made for another device, like the Coral?" } }
+
+    // One picture: its height, its width and three colors.
+    let input = Library.input(interpreter, 0)
+    let takes_pictures = Library.tensor_type(input) == UINT8 && Library.dim_count(input) == 4
+        && Library.dim(input, 0) == 1 && Library.dim(input, 3) == 3
+    if !takes_pictures { fail detector.Failed { reason: "the model doesn't take pictures with a byte for each color" } }
+    Model { width: Library.dim(input, 2).to_u64(), height: Library.dim(input, 1).to_u64(), model, interpreter }
+}
+
+/// Runs the model on a picture, and returns each of its outputs.
+pub fn Model.run(m: Model, picture: [u8]) -> Vec<Vec<f32>> needs { Library } fails { detector.Failed } {
+    if Library.copy_in(Library.input(m.interpreter, 0), picture) != 0 {
+        fail detector.Failed { reason: "the picture has the wrong size" }
+    }
+    if Library.invoke(m.interpreter) != 0 { fail detector.Failed { reason: "the model failed" } }
+    let outputs: Vec<Vec<f32>> = []
+    for i in 0..Library.output_count(m.interpreter) {
+        outputs.push(read(Library.output(m.interpreter, i))?)
+    }
+    outputs
+}
+
+pub fn Model.close(m: Model) needs { Library } {
+    Library.interpreter_delete(m.interpreter)
+    Library.model_delete(m.model)
+}
+
+fn read(tensor: std.ffi.Ptr<CTensor>) -> Vec<f32> needs { Library } fails { detector.Failed } {
+    if Library.tensor_type(tensor) != FLOAT32 { fail detector.Failed { reason: "the model's answers aren't numbers Beacon can read" } }
+    let bytes = std.Vec.filled(Library.byte_size(tensor), 0u8)
+    if Library.copy_out(tensor, mut bytes) != 0 { fail detector.Failed { reason: "can't read the model's answers" } }
+    let numbers: Vec<f32> = []
+    for i in 0..bytes.len() / 4 {
+        let bits = 0u32
+        for j in 0..4 { bits = bits | (bytes[i * 4 + j].to_u32() << (j * 8).to_u32()) }
+        numbers.push(std.f32.from_bits(bits))
+    }
+    numbers
+}

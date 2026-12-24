@@ -1,0 +1,29 @@
+namespace beacon.frames
+
+test "the size is read from the first line" {
+    assert parse_header(b"YUV4MPEG2 W640 H480 F5:1 Ip A1:1 C420jpeg") == .Some(Size { width: 640, height: 480 })
+    for bad in ["", "FRAME", "YUV4MPEG2 W640", "YUV4MPEG2 W640 Hx", "YUV4MPEG2 W99999 H480"] {
+        assert parse_header(std.bytes.of_str(bad)) is .None
+    }
+}
+
+const SMALL: Size = Size { width: 4, height: 2 }
+
+/// 4 by 2 pixels: the left half is red, and the right half is gray.
+fn frame() -> Vec<u8> { [76, 76, 100, 120, 76, 76, 140, 160, 85, 128, 255, 128] }
+
+test "a smaller frame has the average brightness" {
+    assert SMALL.bytes() == 12
+    let out: Vec<u8> = []
+    shrink(SMALL, frame(), Size { width: 2, height: 1 }, mut out)
+    assert out == [76, 130]
+}
+
+test "a part is cut out in color, and is black outside of the frame" {
+    let picture = cut(SMALL, frame(), Square { left: 0, top: -1, side: 4 }, 2)
+    assert picture[0] == 0
+    let left = cut(SMALL, frame(), Square { left: 0, top: 0, side: 2 }, 1)
+    assert left[0] > 250 && left[1] < 5 && left[2] < 5
+    let right = cut(SMALL, frame(), Square { left: 2, top: 0, side: 2 }, 1)
+    assert right == [130, 130, 130]
+}

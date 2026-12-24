@@ -1,0 +1,81 @@
+/// Uncompressed frames of a video, as `ffmpeg` gives them (yuv420p): the brightness of each pixel,
+/// and then two colors, each at half the width and height.
+namespace beacon.frames
+
+@derive(Copy, Eq, Show)
+pub struct Size { width: u64, height: u64 }
+
+/// How many bytes a frame has.
+pub fn Size.bytes(s: Size) -> u64 { s.width * s.height + s.color_width() * s.color_height() * 2 }
+fn Size.color_width(s: Size) -> u64 { (s.width + 1) / 2 }
+fn Size.color_height(s: Size) -> u64 { (s.height + 1) / 2 }
+
+/// Reads the line before the first frame, like `YUV4MPEG2 W640 H480 F5:1`.
+pub fn parse_header(line: [u8]) -> Option<Size> {
+    let words = (std.bytes.to_str(line) ?? return .None).split(" ")
+    if words[0] != "YUV4MPEG2" { return .None }
+    let (width, height) = (0u64, 0u64)
+    for word in words[1..] {
+        if word.starts_with("W") { width = std.num.parse_u64(word[1..word.len()]) ?? 0 }
+        if word.starts_with("H") { height = std.num.parse_u64(word[1..word.len()]) ?? 0 }
+    }
+    if width == 0 || height == 0 || width > 8192 || height > 8192 { .None } else { .Some(Size { width, height }) }
+}
+
+/// Fills `out` with the brightness of the frame, made smaller to `to`. Each pixel is the average of
+/// those it replaces, which removes noise.
+pub fn shrink(size: Size, frame: [u8], to: Size, mut out: Vec<u8>) {
+    out.clear()
+    for y in 0..to.height {
+        let top = y * size.height / to.height
+        let bottom = std.num.max(top + 1, (y + 1) * size.height / to.height)
+        for x in 0..to.width {
+            let left = x * size.width / to.width
+            let right = std.num.max(left + 1, (x + 1) * size.width / to.width)
+            let sum = 0u64
+            for from_y in top..bottom {
+                for from_x in left..right { sum += frame[from_y * size.width + from_x].to_u64() }
+            }
+            out.push((sum / ((bottom - top) * (right - left))).to_u8())
+        }
+    }
+}
+
+/// A square part of a frame, in pixels. It can go over the edges.
+@derive(Copy, Eq, Show)
+pub struct Square { left: i64, top: i64, side: i64 }
+
+/// The square in the frame as a picture of `side` by `side`: red, green and blue for each pixel.
+/// What is outside of the frame is black.
+pub fn cut(size: Size, frame: [u8], square: Square, side: u64) -> Vec<u8> {
+    let picture = std.Vec.with_capacity<u8>(side * side * 3)
+    let (width, height) = (size.width.to_i64(), size.height.to_i64())
+    let blue_at = size.width * size.height
+    let red_at = blue_at + size.color_width() * size.color_height()
+    // Four points in each pixel, for less jagged edges.
+    let quarters = side.to_i64() * 4
+    for y in 0..side.to_i64() {
+        let y1 = square.top + (y * 4 + 1) * square.side / quarters
+        let y2 = square.top + (y * 4 + 3) * square.side / quarters
+        for x in 0..side.to_i64() {
+            let x1 = square.left + (x * 4 + 1) * square.side / quarters
+            let x2 = square.left + (x * 4 + 3) * square.side / quarters
+            if x1 < 0 || y1 < 0 || x2 >= width || y2 >= height {
+                for _ in 0..3 { picture.push(0) }
+                continue
+            }
+            let light = (frame[(y1 * width + x1).to_u64()].to_i32() + frame[(y1 * width + x2).to_u64()].to_i32()
+                + frame[(y2 * width + x1).to_u64()].to_i32() + frame[(y2 * width + x2).to_u64()].to_i32()) / 4
+            let color = (y1 / 2).to_u64() * size.color_width() + (x1 / 2).to_u64()
+            let blue = frame[blue_at + color].to_i32() - 128
+            let red = frame[red_at + color].to_i32() - 128
+            // From the JPEG standard, times 256.
+            picture.push(to_byte(light + red * 359 / 256))
+            picture.push(to_byte(light - (blue * 88 + red * 183) / 256))
+            picture.push(to_byte(light + blue * 454 / 256))
+        }
+    }
+    picture
+}
+
+fn to_byte(n: i32) -> u8 { if n < 0 { 0 } else if n > 255 { 255 } else { n.to_u8() } }

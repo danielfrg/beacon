@@ -1,0 +1,58 @@
+/// Says what is in pictures: `detector MODEL LABELS`. A program of its own, so that Beacon goes on
+/// recording when it hangs or crashes.
+///
+/// First it writes how large the pictures have to be, like `{"width":320,"height":320}`. Then it
+/// reads them, as red, green and blue for each pixel, and writes a line with what is in each.
+namespace detector
+
+/// Something in a picture. Where it is goes from 0, at the left and the top, to 1.
+@derive(std.Json, Show)
+pub struct Detection { label: str, score: f32, left: f32, top: f32, right: f32, bottom: f32 }
+
+/// Why there are no detections.
+@derive(Eq, Show)
+pub struct Failed { reason: str }
+
+@derive(std.Json, Copy)
+struct Size { width: u64, height: u64 }
+
+/// How many threads run the model. More are faster, but Beacon isn't alone on the computer.
+const THREADS: i32 = 2
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, detector.tflite.Library } {
+        run() catch {
+            Failed { reason } => {
+                std.sys.Stdio.eprintln("detector: $reason")
+                return 1
+            }
+        }
+    }
+    0
+}
+
+fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, detector.tflite.Library } fails { Failed } {
+    let args = std.os.args()
+    if args.len() != 2 { fail Failed { reason: "needs a model and its labels: detector MODEL LABELS" } }
+    let text = std.sys.Fs.read_text(args[1]) ?? fail Failed { reason: "can't read the labels ${args[1]}" }
+    let labels = parse_labels(text)
+    let model = detector.tflite.Model.load(args[0], THREADS)?
+    defer model.close()
+
+    write(std.json.encode(Size { width: model.width, height: model.height }))?
+    let picture_size = model.width * model.height * 3
+    let input = std.bytes.Bytes.new()
+    loop {
+        while input.len() < picture_size {
+            let read = std.sys.Stdio.read_in(mut input) catch { e => fail Failed { reason: "can't read: ${e.kind}" } }
+            if read == 0 { return }
+        }
+        let outputs = model.run(input.view_range(0, picture_size))?
+        input.consume(picture_size)
+        write(std.json.encode(read_ssd(outputs, labels)?))?
+    }
+}
+
+fn write(line: str) needs { std.sys.Stdio } fails { Failed } {
+    std.sys.Stdio.write_out(std.bytes.of_str("$line\n")) catch { e => fail Failed { reason: "can't write: ${e.kind}" } }
+}

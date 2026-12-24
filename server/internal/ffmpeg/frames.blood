@@ -1,20 +1,36 @@
 namespace beacon.ffmpeg
 
-/// Gives `on_frame` the video at `url` as `fps` frames a second, `width` by `height`: a byte for the
-/// brightness of each pixel.
-pub fn frames(url: str, width: u64, height: u64, fps: u64, on_frame: |[u8]| -> ())
+/// Frames larger than this are made smaller, when a camera has no small video.
+const MAX_WIDTH: u64 = 1280
+
+/// Gives `on_frame` the video at `url` as `fps` frames a second, in color.
+pub fn frames(url: str, fps: u64, on_frame: |beacon.frames.Size, [u8]| -> ())
     needs { std.sys.Process } fails { Stopped } {
-    let size = width * height
     let output_args = [
         "-an", "-threads", "1", "-filter_threads", "1",
-        // `area` takes the average of the pixels, which removes noise.
-        "-vf", "fps=$fps,scale=$width:$height:flags=area:out_range=full,format=gray", "-f", "rawvideo",
+        "-vf", "fps=$fps,scale=w='min($MAX_WIDTH,iw)':h=-2:out_range=full:out_color_matrix=bt601,format=yuv420p",
+        // Frames with a text in front that says how large they are.
+        "-f", "yuv4mpegpipe",
     ]
+    let size: Option<beacon.frames.Size> = .None
+    let is_readable = true
     run(url, [], output_args, { mut output =>
-        while output.len() >= size {
-            on_frame(output.view_range(0, size))
-            output.consume(size)
+        if size is .None {
+            let end = std.bytes.find(output, 0, output.len(), b"\n")
+            if end < output.len() {
+                size = beacon.frames.parse_header(std.slice.to_vec(output.view_range(0, end)))
+                is_readable = size is .Some(_)
+                output.consume(end + 1)
+            }
         }
-        true
+        if size is .Some(s) {
+            // Each frame starts with a line that says FRAME.
+            while output.len() >= 6 + s.bytes() {
+                on_frame(s, output.view_range(6, 6 + s.bytes()))
+                output.consume(6 + s.bytes())
+            }
+        }
+        is_readable
     })?
+    fail Stopped { reason: "ffmpeg sent frames Beacon can't read" }
 }

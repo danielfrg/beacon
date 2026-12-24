@@ -1,0 +1,29 @@
+namespace detector
+
+/// How sure the model has to be. Below this it is wrong too often.
+const MIN_SCORE: f32 = 0.5
+
+/// Reads the answer of an SSD model: where things are, what they are, how sure it is, and how many
+/// there are.
+fn read_ssd(outputs: Vec<Vec<f32>>, labels: std.Map<u64, str>) -> Vec<Detection> fails { Failed } {
+    let is_ssd = outputs.len() == 4 && outputs[3].len() == 1
+        && outputs[0].len() == outputs[2].len() * 4 && outputs[1].len() == outputs[2].len()
+    if !is_ssd { fail Failed { reason: "the model isn't an SSD model" } }
+
+    let found: Vec<Detection> = []
+    for i in 0..outputs[2].len() {
+        let score = outputs[2][i]
+        if i.to_f32() >= outputs[3][0] || !(score >= MIN_SCORE) { continue }
+        // What the file doesn't name isn't meant to be used.
+        let label = labels.get(outputs[1][i].to_u64()) ?? continue
+        found.push(Detection {
+            label: label.clone(), score,
+            left: inside(outputs[0][i * 4 + 1]), top: inside(outputs[0][i * 4]),
+            right: inside(outputs[0][i * 4 + 3]), bottom: inside(outputs[0][i * 4 + 2]),
+        })
+    }
+    found
+}
+
+/// Things at the edge can be a bit outside of the picture.
+fn inside(at: f32) -> f32 { std.num.max(0.0, std.num.min(1.0, at)) }

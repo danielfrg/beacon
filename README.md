@@ -11,3 +11,10 @@ cameras, and:
 just install  # once
 just dev
 ```
+
+To find out what moves, turn on `[detector]` in `beacon.toml`. It needs git, cmake, a C++ compiler and
+curl, and a program that is built once:
+
+```sh
+just detector
+```

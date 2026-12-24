@@ -39,7 +39,7 @@ the server with Inertia; the others use the JSON API. Both are defined in `serve
 12. [ ] Events in the web client: on the timeline, and as a list for all cameras.
 13. [ ] Keeping the video of events for longer than the rest.
 14. [ ] Downloading the video between two times, or of an event, as one MP4.
-15. [ ] Home Assistant, without MQTT. See below.
+15. [ ] The cameras in Home Assistant, without MQTT. See below.
 
 After that: the iOS client.
 
@@ -48,17 +48,13 @@ and the Coral's driver. The model isn't in it. GitHub builds it, and publishes i
 
 ## Home Assistant
 
-Beacon doesn't need MQTT for it. The plan is a small integration of our own, in Python, that runs in
-Home Assistant and talks to Beacon's API:
+Only to see the cameras there. That needs no MQTT and nothing new in Beacon: Home Assistant's own Generic
+Camera integration takes two addresses for each camera.
 
-- Beacon gets a route that stays open and sends events as they start and end, so nothing has to ask
-  again and again.
-- Each camera becomes a camera in Home Assistant, with its picture and live video, and has a sensor for
-  motion and one for each kind of thing it looks for, like a person.
-- Notifications are automations there, with the event's picture.
+- Still image: `https://beacon.example.com/api/cameras/front_door/picture`
+- Stream source: `https://beacon.example.com/api/cameras/front_door/live`
 
-A simpler start would be for Beacon to call a Home Assistant webhook when an event starts. That is enough
-for notifications, but adds no cameras or sensors.
+Sensors for what is seen, and notifications, would need an integration of our own. Not planned.
 
 ## What Frigate has and Beacon doesn't
 

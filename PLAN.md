@@ -44,7 +44,7 @@ the server with Inertia; the others use the JSON API. Both are defined in `serve
 16. [x] Settings in the web client: what Beacon uses, its log and its configuration. Cameras, recording, sound
     and detection can be turned off there until Beacon starts again. The rest is only in `beacon.toml`.
 
-After that: the iOS client.
+After that: notifications in the iOS app, which has live video, history, events and clips.
 
 The container image has only what runs: Beacon, the web client, the detector with its library, `ffmpeg`
 and the Coral's driver. The model isn't in it. GitHub builds it, and publishes it from `main`.

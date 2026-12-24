@@ -19,6 +19,27 @@ curl, and a program that is built once:
 just detector
 ```
 
+## iOS app
+
+It shows live video, the history on a timeline, events, and saves clips. It needs iOS 18, Xcode and XcodeGen.
+For the simulator:
+
+```sh
+just ios
+```
+
+For an iPhone, turn on Developer Mode on it and put your team and a bundle id of your own in
+`ios/Config/Local.xcconfig`, which git ignores:
+
+```
+DEVELOPMENT_TEAM = YOURTEAMID
+PRODUCT_BUNDLE_IDENTIFIER = com.example.YourBeacon
+```
+
+`just ios-install <UDID>` builds and installs it; `xcrun devicectl list devices` has the UDID. Then enter the
+address of your server in the app's settings. iOS only allows plain HTTP to IP addresses and `.local` names:
+anything else needs HTTPS. See [ios/RELEASING.md](ios/RELEASING.md) for TestFlight.
+
 ## Run it in a container
 
 The configuration file goes in `/config/beacon.toml`. Values in `.env` can't have quotes around them: Docker

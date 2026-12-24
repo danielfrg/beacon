@@ -73,6 +73,25 @@ Svelte 5, Inertia and TypeScript. In `web/src/`:
 It has its own look: `@ui-sdk/svelte` for behavior and our own CSS, without the shared design system.
 The colors are in `app.css`, each with a value for light and for dark: use those, and look at both. Read `web/node_modules/@ui-sdk/svelte/docs/llms.txt` before using ui-sdk.
 
+## iOS app structure
+
+SwiftUI, for iPhone and iPad, without packages. In `ios/`: `project.yml` makes the Xcode project with
+XcodeGen, so never edit that. In `ios/Beacon/`:
+
+- `API/`: what the server answers, a mirror of `routes/api.blood` and `routes/streams.blood`
+- `Cameras/`: the list. `Camera/`: one camera, with `CameraModel` for being live or at a moment of its recordings
+- `Timeline/`: `TimelineLayout` has the math, `TimelineScroller` the gestures
+- `Live/`: takes the endless MP4 apart, because iOS can't play one from a connection
+- `Recordings/`: plays clip after clip. `AVPlayer` doesn't take the short answers of the recordings route,
+  so `RecordingLoader` gets them
+- `Events/`, `Settings/`
+
+It should feel like a native iOS app: system navigation, SF Symbols and standard gestures. Dark first, and
+the video is what counts. Be careful with battery and data: only the camera on the screen has live video.
+The signing team and bundle id are only in `ios/Config/Local.xcconfig`, which git ignores.
+
+After edits run `just ios-test`. `BeaconUITests` uses the app with a real server, see its first lines.
+
 ## Blood
 
 - It is pre-alpha: don't guess syntax or library APIs. Run `blood guide`, `blood guide std`,

@@ -5,9 +5,6 @@
 /detector/detector
 /detector/lib/
 
-# Old iOS signing settings
-Config/Local.xcconfig
-
 .DS_Store
 
 # Web

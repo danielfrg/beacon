@@ -49,3 +49,26 @@ check:
 build:
     cd web && pnpm build
     cd server && blood build -o beacon
+
+# Build the iOS app and open it in the simulator
+ios simulator="iPhone 17":
+    cd ios && xcodegen generate
+    xcodebuild -quiet -project ios/Beacon.xcodeproj -scheme Beacon -derivedDataPath ios/build \
+        -destination 'platform=iOS Simulator,name={{simulator}}' build
+    xcrun simctl boot "{{simulator}}" 2>/dev/null || true
+    open -a Simulator
+    xcrun simctl install "{{simulator}}" ios/build/Build/Products/Debug-iphonesimulator/Beacon.app
+    xcrun simctl launch "{{simulator}}" "$(defaults read "$PWD/ios/build/Build/Products/Debug-iphonesimulator/Beacon.app/Info" CFBundleIdentifier)"
+
+# Test the iOS app
+ios-test simulator="iPhone 17":
+    cd ios && xcodegen generate
+    xcodebuild -quiet -project ios/Beacon.xcodeproj -scheme Beacon -derivedDataPath ios/build \
+        -destination 'platform=iOS Simulator,name={{simulator}}' test
+
+# Build the iOS app and install it on an iPhone or iPad
+ios-install device:
+    cd ios && xcodegen generate
+    xcodebuild -quiet -project ios/Beacon.xcodeproj -scheme Beacon -configuration Release \
+        -derivedDataPath ios/build -destination 'id={{device}}' -allowProvisioningUpdates build
+    xcrun devicectl device install app --device {{device}} ios/build/Build/Products/Release-iphoneos/Beacon.app

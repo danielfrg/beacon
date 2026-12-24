@@ -12,9 +12,6 @@
 <svelte:head><title>Beacon</title></svelte:head>
 
 <Layout>
-  {#snippet heading()}
-    <h1>Beacon</h1>
-  {/snippet}
   {#snippet tools()}
     <Choice label="Picture size" options={sizes} bind:value={size.value} />
   {/snippet}

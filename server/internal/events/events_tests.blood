@@ -1,0 +1,121 @@
+namespace beacon.events
+
+/// Something 10 by 20 percent large.
+fn at(left: u64, top: u64) -> beacon.motion.Area {
+    beacon.motion.Area { left, top, right: left + 10, bottom: top + 20 }
+}
+
+fn person(score: u64, area: beacon.motion.Area) -> Seen { Seen { label: "person", score, area } }
+
+/// Someone who walks to the right, in pictures 200 ms apart, from `start` on.
+fn walk(mut f: Follower, start: i64, pictures: u64) {
+    for i in 0..pictures { f.add([person(60, at(i * 2, 40))], [1], start + i.to_i64() * 200) }
+}
+
+test "a visit is one event, with the picture the model was most sure about" {
+    let f = Follower.new("porch")
+    f.add([person(60, at(10, 40))], [1], 10_000)
+    f.add([person(80, at(14, 40))], [2], 10_200)
+    assert f.take(10_200).is_empty()
+    f.add([person(70, at(18, 40))], [3], 10_400)
+    let first = f.take(10_400)
+    assert first.len() == 1
+    assert first[0].event == Event {
+        id: "10000-1", camera: "porch", label: "person", start: 10_000, end: 10_400, score: 80, area: at(14, 40),
+    }
+    assert first[0].picture == .Some([2])
+    // Nothing new until it was seen for another minute, or is gone.
+    f.add([person(70, at(20, 40))], [4], 11_000)
+    assert f.take(12_000).is_empty()
+    let last = f.take(72_000)
+    assert last.len() == 1 && last[0].event.end == 11_000 && last[0].event.id == "10000-1"
+    assert last[0].picture is .None
+    assert f.take(200_000).is_empty() && f.followed.is_empty()
+}
+
+test "a long visit is saved every minute" {
+    let f = Follower.new("porch")
+    let saved = 0u64
+    for i in 0..1500 {
+        let now = 10_000 + i.to_i64() * 200
+        f.add([person(60, at(10, 40))], [1], now)
+        saved += f.take(now).len()
+    }
+    // Five minutes.
+    assert saved == 5
+    assert f.followed.len() == 1
+}
+
+test "someone who sat still for a while is the same visit" {
+    let f = Follower.new("porch")
+    walk(mut f, 10_000, 5)
+    walk(mut f, 55_000, 5)
+    assert f.followed.len() == 1
+    let _ = f.take(150_000)
+    walk(mut f, 150_000, 5)
+    assert f.finish()[0].event.start == 150_000
+}
+
+test "two at once are two events" {
+    let f = Follower.new("porch")
+    for i in 0..5 {
+        let now = 10_000 + i.to_i64() * 200
+        let step = i
+        // They walk towards each other. The model sees one of them twice.
+        f.add([person(60, at(10 + step, 40)), person(70, at(70 - step, 40)), person(55, at(11 + step, 41))], [1], now)
+    }
+    let updates = f.finish()
+    assert updates.len() == 2
+    assert updates[0].event.area == at(10, 40) && updates[1].event.area == at(70, 40)
+    assert updates[0].event.id != updates[1].event.id
+}
+
+test "a cat isn't the person next to it" {
+    let f = Follower.new("porch")
+    for i in 0..3 {
+        f.add([person(60, at(10, 40)), Seen { label: "cat", score: 60, area: at(10, 40) }], [1], 10_000 + i.to_i64() * 200)
+    }
+    assert f.finish().len() == 2
+}
+
+test "what was only glimpsed is no event" {
+    let f = Follower.new("porch")
+    walk(mut f, 10_000, 2)
+    walk(mut f, 20_000, 0)
+    assert f.take(20_000).is_empty() && f.followed.is_empty()
+    walk(mut f, 30_000, 2)
+    assert f.finish().is_empty()
+}
+
+test "memory has a limit, however much the model sees" {
+    let f = Follower.new("porch")
+    let many: Vec<Seen> = []
+    for i in 0..50 { many.push(Seen { label: "thing $i", score: 60, area: at(10, 40) }) }
+    f.add(many, [1], 10_000)
+    assert f.followed.len() == MAX_FOLLOWED
+}
+
+test "ids say when the event started, and are never a path" {
+    assert start_of("1767607200000-12") == .Some(1_767_607_200_000)
+    for bad in ["", "-", "1", "1-", "-1", "1-2-3", "../a-1", "1-a", "1/2-3", "9999999999999999999-1"] {
+        assert start_of(bad) is .None
+    }
+}
+
+test "one wrong answer doesn't split a visit" {
+    let f = Follower.new("porch")
+    let a = beacon.motion.Area { left: 0, top: 0, right: 40, bottom: 80 }
+    for i in 0..30 {
+        let now = 10_000 + i.to_i64() * 200
+        let seen: Vec<Seen> = [person(70, a)]
+        // Once the model also sees someone in the corner, and then the real one moves there.
+        if i == 10 { seen.push(person(50, beacon.motion.Area { left: 60, top: 0, right: 90, bottom: 40 })) }
+        if i > 10 { a = beacon.motion.Area { left: 30, top: 0, right: 70, bottom: 80 } }
+        // An arm is a part of someone.
+        if i == 5 { seen.push(person(55, beacon.motion.Area { left: 0, top: 60, right: 15, bottom: 80 })) }
+        f.add(seen, [1], now)
+    }
+    let updates = f.finish()
+    assert updates.len() == 1
+    assert updates[0].event.end == 15_800
+}

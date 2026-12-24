@@ -17,15 +17,58 @@ export interface Activity {
   amount: number;
 }
 
-/** `Sighting` in `server/internal/detection/sightings.blood`: seen in the ten seconds from `time`. */
-export interface Sighting {
-  time: number;
+/** `Event` in `server/internal/events/event.blood`: a visit of someone or something to a camera. */
+export interface CameraEvent {
+  id: string;
+  /** The id of the camera. */
+  camera: string;
   /** As the model calls it, like `person`. */
   label: string;
+  /** Milliseconds since 1970. As long as it goes on, `end` moves every minute. */
+  start: number;
+  end: number;
   /** How sure the model was, in percent. */
   score: number;
   /** Where it was, in percent of the picture. */
   area: { left: number; top: number; right: number; bottom: number };
+  has_video: boolean;
+}
+
+/** `server/internal/cameras/camera.blood`: what Beacon does with a camera now. */
+export interface Switches {
+  on: boolean;
+  record: boolean;
+  sound: boolean;
+  detect: boolean;
+}
+
+/** `server/handlers/api/system.blood`. Sizes are bytes, and times milliseconds since 1970. */
+export interface Status {
+  now: number;
+  started: number;
+  cameras: { id: string; is_connected: boolean }[];
+  detector: {
+    state: "off" | "starting" | "running" | "failed";
+    device: string;
+    /** How many it looked at. */
+    pictures: number;
+    /** How long it takes for one, in microseconds. */
+    picture_us: number;
+  };
+  /** `cpu_ms` is how much of a processor each used since it started. */
+  processes: { id: number; name: string; cpu_ms: number; memory: number }[];
+  /** The whole computer, all processors together. */
+  machine: { cpu_ms: number; cpu_busy_ms: number; memory: number; memory_free: number } | null;
+  storage: {
+    disk: { size: number; free: number } | null;
+    cameras: { camera: string; bytes: number; event_bytes: number; oldest: number }[];
+  } | null;
+}
+
+/** `server/services/logs.blood` */
+export interface LogLine {
+  time: number;
+  text: string;
 }
 
 /** `Clip` in `server/internal/recordings/recordings.blood`. Times are milliseconds since 1970. */

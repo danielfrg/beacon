@@ -9,15 +9,17 @@
   import Zoom from "../../components/Zoom.svelte";
   import {
     daysBetween,
+    download,
     loadActivity,
     loadClips,
+    loadEvents,
     loadMotion,
-    loadSightings,
     nearest,
     spansOf,
+    type Span,
   } from "../../lib/recordings";
-  import { dayOf, formatDay, formatTime, onDay } from "../../lib/time";
-  import type { Activity, Camera, Clip, Motion, Sighting } from "../../lib/types";
+  import { dayOf, formatDay, formatLength, formatTime, onDay } from "../../lib/time";
+  import type { Activity, Camera, CameraEvent, Clip, Motion } from "../../lib/types";
 
   let { camera, cameras }: { camera: Camera; cameras: Camera[] } = $props();
 
@@ -28,7 +30,7 @@
   let clips = $state.raw<Clip[]>([]);
   let motion = $state.raw<Motion[]>([]);
   let activity = $state.raw<Activity[]>([]);
-  let sightings = $state.raw<Sighting[]>([]);
+  let events = $state.raw<CameraEvent[]>([]);
   let status = $state<"loading" | "failed" | "ready">("loading");
   let now = $state(Date.now());
   // Changing cameras stays at the same moment.
@@ -36,6 +38,9 @@
   let playing = $state(false);
   let speed = $state<(typeof speeds)[number]>("1×");
   let zoom = $state(55);
+
+  /** What is chosen to be downloaded. */
+  let selection = $state<Span>();
 
   let player: Player | undefined = $state();
   let screen: HTMLElement | undefined = $state();
@@ -79,13 +84,14 @@
     daysBetween(at - 2000 * scale, Math.min(now, at + 1000 * scale)).join(" "),
   );
   /** Days that are over, and don't have to be loaded again while they are on the timeline. */
-  let complete = new Map<string, [Activity[], Sighting[]]>();
+  let complete = new Map<string, [Activity[], CameraEvent[]]>();
 
   $effect(() => {
     camera.id;
     complete = new Map();
     activity = [];
-    sightings = [];
+    events = [];
+    selection = undefined;
   });
 
   $effect(() => {
@@ -104,14 +110,14 @@
               complete.get(day) ??
               (await Promise.all([
                 loadActivity(id, day, stop.signal),
-                loadSightings(id, day, stop.signal),
+                loadEvents(day, stop.signal),
               ])),
           })),
         );
         if (stop.signal.aborted) return;
         complete = new Map(loaded.filter(({ day }) => day < today!).map((d) => [d.day, d.found]));
         activity = loaded.flatMap((d) => d.found[0]);
-        sightings = loaded.flatMap((d) => d.found[1]);
+        events = loaded.flatMap((d) => d.found[1]).filter((event) => event.camera === id);
       } catch {
         if (stop.signal.aborted) return;
       }
@@ -164,6 +170,18 @@
     goTo(time);
   }
 
+  const isAnyRecorded = $derived(
+    selection && spans.some((s) => s.start < selection!.end && s.end > selection!.start),
+  );
+
+  /** Starts with a minute, or more when that would be too small to grab. */
+  function choose() {
+    if (selection) return (selection = undefined);
+    const half = Math.min(Math.max(30_000, 40 * scale), 60 * 60_000);
+    const start = Math.max(spans[0]!.start, Math.min(at, spans.at(-1)!.end - half) - half);
+    selection = { start, end: Math.min(spans.at(-1)!.end, start + 2 * half) };
+  }
+
   function zoomBy(factor: number) {
     const step = (Math.log(factor) / Math.log(FARTHEST / CLOSEST)) * 100;
     zoom = Math.min(100, Math.max(0, zoom - step));
@@ -185,7 +203,6 @@
   {#snippet tools()}
     <nav>
       <Link class="button" href={path}>Live</Link>
-      <Link class="button" href="/">All cameras</Link>
     </nav>
   {/snippet}
 
@@ -229,7 +246,8 @@
             {spans}
             {motion}
             {activity}
-          {sightings}
+            {events}
+            bind:selection
             {scale}
             onscrub={scrub}
             onscrubend={scrubEnd}
@@ -281,6 +299,17 @@
           <div class="right">
             <Choice label="Speed" options={speeds} bind:value={speed} />
             <SoundButton />
+            <button
+              type="button"
+              aria-label="Download"
+              title="Download a part"
+              aria-pressed={selection !== undefined}
+              onclick={choose}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 4v11M7 10.5l5 5 5-5M5 20h14" />
+              </svg>
+            </button>
             <button type="button" aria-label="Full screen" onclick={toggleFullscreen}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
@@ -288,6 +317,25 @@
             </button>
           </div>
         </div>
+        {#if selection}
+          <div class="download">
+            <p>
+              <strong>{formatTime(selection.start)} – {formatTime(selection.end)}</strong>
+              {formatLength(selection.end - selection.start)}
+              <span>
+                {isAnyRecorded ? "Drag its ends on the timeline." : "Nothing is recorded there."}
+              </span>
+            </p>
+            <nav>
+              {#if isAnyRecorded}
+                <a class="button primary" {...download(camera, selection.start, selection.end)}>
+                  Download
+                </a>
+              {/if}
+              <button type="button" class="button" onclick={() => (selection = undefined)}>Cancel</button>
+            </nav>
+          </div>
+        {/if}
       </section>
     {:else}
       <p class="empty">
@@ -480,6 +528,33 @@
     background: var(--raised);
     color: var(--text);
     cursor: pointer;
+  }
+
+  .controls button[aria-pressed="true"][title="Download a part"] {
+    background: var(--text);
+    color: var(--bg);
+  }
+
+  .download {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding: 0.5rem 0.75rem;
+    border-top: 1px solid var(--line);
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .download strong {
+    margin-right: 0.4rem;
+    font-weight: 640;
+  }
+
+  .download span {
+    margin-left: 0.4rem;
+    color: var(--muted);
   }
 
   .controls button:hover {

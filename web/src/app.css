@@ -82,17 +82,32 @@ nav {
   gap: 0.4rem;
 }
 
-/* A link that looks like a button. */
+/* Also for links. */
 .button {
   padding: 0.3rem 0.7rem;
+  border: 0;
   border-radius: var(--radius);
   background: var(--raised);
+  color: inherit;
+  font: inherit;
+  line-height: 1.45;
+  cursor: pointer;
   font-size: 0.8125rem;
   font-weight: 560;
 }
 
 .button:hover {
   background: color-mix(in oklab, var(--raised), var(--text) 10%);
+}
+
+/* The one thing to do. */
+.button.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.button.primary:hover {
+  background: color-mix(in oklab, var(--accent), var(--text) 10%);
 }
 
 @media (prefers-reduced-motion: reduce) {

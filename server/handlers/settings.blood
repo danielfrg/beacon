@@ -1,0 +1,29 @@
+namespace beacon.handlers.settings
+
+/// The props of `web/src/pages/Settings/Index.svelte`. It asks the API for the status and the log.
+@derive(std.Json)
+struct Show {
+    cameras: Vec<CameraSettings>,
+    /// The configuration file, without passwords.
+    config: str,
+    /// Whether the file has `[recordings]`, and `[detector]`.
+    can_record: bool,
+    can_detect: bool,
+}
+
+@derive(std.Json)
+struct CameraSettings { camera: beacon.cameras.Camera, switches: beacon.cameras.Switches }
+
+/// The page about Beacon itself.
+pub fn show(req: http.Request) -> http.Response
+    needs { beacon.services.Cameras, beacon.services.Switches, beacon.services.Config, beacon.inertia.Assets } {
+    let props = Show {
+        cameras: beacon.services.Cameras.list().map({ c =>
+            CameraSettings { camera: c.clone(), switches: beacon.services.Switches.of(c.id) }
+        }),
+        config: beacon.services.Config.text(),
+        can_record: beacon.services.Config.can_record(),
+        can_detect: beacon.services.Config.can_detect(),
+    }
+    beacon.inertia.render(req, "Settings/Index", props)
+}

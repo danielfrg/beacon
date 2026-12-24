@@ -1,0 +1,175 @@
+/// What Beacon uses of the computer it runs on.
+namespace beacon.system
+
+/// Beacon, or a program it runs.
+@derive(std.Json, Eq, Show)
+pub struct Process {
+    id: u64,
+    name: str,
+    /// How much of a processor it used since it started, in milliseconds.
+    cpu_ms: u64,
+    /// In bytes. Memory that several processes share is divided between them, on Linux.
+    memory: u64,
+}
+
+/// The whole computer. Times are for all processors together, since it started.
+@derive(std.Json, Copy, Eq, Show)
+pub struct Machine { cpu_ms: u64, cpu_busy_ms: u64, memory: u64, memory_free: u64 }
+
+/// The disk with the recordings, in bytes.
+@derive(std.Json, Copy, Eq, Show)
+pub struct Disk { size: u64, free: u64 }
+
+/// A process and the one that started it.
+struct Entry { process: Process, parent: u64 }
+
+/// Linux counts the time of processes in hundredths of a second.
+const TICK: u64 = 10
+
+/// Beacon and the programs it runs.
+pub fn processes() -> Vec<Process> needs { std.sys.Fs, std.sys.Process } {
+    let own_line = std.sys.Fs.read_text("/proc/self/stat") ?? ""
+    let (own, entries) = if !own_line.is_empty() {
+        (std.num.parse_u64(own_line.split(" ")[0]) ?? 0, linux_entries())
+    } else {
+        other_entries()
+    }
+    let found: Vec<Process> = []
+    for e in entries {
+        if e.process.id != own && e.parent != own { continue }
+        let process = e.process.clone()
+        if process.id == own { process.name = "beacon" }
+        // Shared memory takes longer to find out, so only for these.
+        let shares = std.sys.Fs.read_text("/proc/${process.id}/smaps_rollup") ?? ""
+        process.memory = parse_kb(shares, "Pss:") ?? process.memory
+        found.push(process)
+    }
+    found
+}
+
+fn linux_entries() -> Vec<Entry> needs { std.sys.Fs } {
+    let found: Vec<Entry> = []
+    for folder in std.sys.Fs.list("/proc") ?? [] {
+        let _ = std.num.parse_u64(folder.name) ?? continue
+        // It can have ended since.
+        found.push(parse_stat(std.sys.Fs.read_text("/proc/${folder.name}/stat") ?? continue) ?? continue)
+    }
+    found
+}
+
+/// Reads a line like `12 (ffmpeg) S 1 ...`. A name can have spaces and brackets.
+fn parse_stat(line: str) -> Option<Entry> {
+    let halves = line.split(")")
+    let words = halves[halves.len() - 1].trim().split(" ")
+    let open = line.find("(") ?? return .None
+    if halves.len() < 2 || words.len() < 22 { return .None }
+    let name = line[open + 1..line.len() - halves[halves.len() - 1].len() - 1].clone()
+    let id = std.num.parse_u64(line[0..open].trim()) ?? return .None
+    let parent = std.num.parse_u64(words[1]) ?? return .None
+    let ticks = (std.num.parse_u64(words[11]) ?? 0) + (std.num.parse_u64(words[12]) ?? 0)
+    let pages = std.num.parse_u64(words[21]) ?? 0
+    .Some(Entry { process: Process { id, name, cpu_ms: ticks * TICK, memory: pages * 4096 }, parent })
+}
+
+/// On macOS, for development. The first is which one Beacon is.
+fn other_entries() -> (u64, Vec<Entry>) needs { std.sys.Process } {
+    let cmd = std.sys.command("sh")
+    cmd.args = ["-c", "echo $$PPID; exec ps -axo pid=,ppid=,rss=,time=,comm="]
+    cmd.timeout_ns = 5_000_000_000
+    let output = std.sys.Process.run(cmd) ?? return (0, [])
+    let found: Vec<Entry> = []
+    for line in std.text.lines(output.stdout) {
+        let entry = parse_ps(line) ?? continue
+        if entry.process.name != "ps" { found.push(entry) }
+    }
+    (std.num.parse_u64(first_line(output.stdout).trim()) ?? 0, found)
+}
+
+/// Reads a line like `12 1 2048 1:02.50 /usr/bin/ffmpeg`.
+fn parse_ps(line: str) -> Option<Entry> {
+    let words = words_of(line)
+    if words.len() < 5 { return .None }
+    let path = words[4].split("/")
+    .Some(Entry {
+        process: Process {
+            id: std.num.parse_u64(words[0]) ?? return .None, name: path[path.len() - 1].clone(),
+            cpu_ms: parse_time(words[3]), memory: (std.num.parse_u64(words[2]) ?? 0) * 1024,
+        },
+        parent: std.num.parse_u64(words[1]) ?? return .None,
+    })
+}
+
+/// The milliseconds in `1:02.50`.
+fn parse_time(text: str) -> u64 {
+    let hundredths = 0u64
+    let last = 0u64
+    for part in text.replace(".", ":").split(":") {
+        let number = std.num.parse_u64(part) ?? 0
+        hundredths = hundredths * 60 + last
+        last = number
+    }
+    hundredths * 1000 + last * 10
+}
+
+/// The whole computer. `.None` when it isn't Linux.
+pub fn machine() -> Option<Machine> needs { std.sys.Fs } {
+    let stat = std.sys.Fs.read_text("/proc/stat") ?? return .None
+    let memory = std.sys.Fs.read_text("/proc/meminfo") ?? return .None
+    parse_machine(stat, memory)
+}
+
+fn parse_machine(stat: str, memory: str) -> Option<Machine> {
+    // `cpu  <user> <nice> <system> <idle> <waiting for disks> <irq> <softirq> <steal> ...`
+    let words = words_of(first_line(stat))
+    if words.len() < 9 || words[0] != "cpu" { return .None }
+    let ticks: Vec<u64> = []
+    for word in words[1..9] { ticks.push(std.num.parse_u64(word) ?? 0) }
+    let all = 0u64
+    for t in ticks { all += t }
+    .Some(Machine {
+        cpu_ms: all * TICK, cpu_busy_ms: (all - ticks[3] - ticks[4]) * TICK,
+        memory: parse_kb(memory, "MemTotal:") ?? return .None,
+        memory_free: parse_kb(memory, "MemAvailable:") ?? return .None,
+    })
+}
+
+/// The bytes in a line like `MemTotal:  1024 kB`.
+fn parse_kb(text: str, name: str) -> Option<u64> {
+    for line in std.text.lines(text) {
+        let words = words_of(line)
+        if words.len() < 2 || words[0] != name { continue }
+        return .Some((std.num.parse_u64(words[1]) ?? return .None) * 1024)
+    }
+    .None
+}
+
+/// The disk `dir` is on. `.None` when that can't be found out.
+pub fn disk(dir: str) -> Option<Disk> needs { std.sys.Process } {
+    let cmd = std.sys.command("df")
+    cmd.args = ["-Pk", dir.clone()]
+    cmd.timeout_ns = 5_000_000_000
+    let output = std.sys.Process.run(cmd) ?? return .None
+    parse_df(output.stdout)
+}
+
+/// Reads the second line: `<name> <size> <used> <free> <percent> <where>`.
+fn parse_df(text: str) -> Option<Disk> {
+    let lines = std.text.lines(text)
+    if lines.len() < 2 { return .None }
+    let words = words_of(lines[1])
+    // From the percent on, as the name can have spaces.
+    let at = words.find_index({ w => w.ends_with("%") }) ?? return .None
+    if at < 3 { return .None }
+    .Some(Disk {
+        size: (std.num.parse_u64(words[at - 3]) ?? return .None) * 1024,
+        free: (std.num.parse_u64(words[at - 1]) ?? return .None) * 1024,
+    })
+}
+
+fn first_line(text: str) -> str { text.split("\n")[0].clone() }
+
+fn words_of(line: str) -> Vec<str> {
+    let words: Vec<str> = []
+    for word in line.replace("\t", " ").split(" ") { if !word.is_empty() { words.push(word.clone()) } }
+    words
+}

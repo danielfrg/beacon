@@ -1,0 +1,27 @@
+namespace beacon.ffmpeg
+
+/// Gives `on_output` pieces of recordings as one MP4, without encoding them again. It starts at the
+/// keyframe before the first piece. `on_output` takes bytes out, and returns false to stop.
+pub fn join(pieces: [beacon.recordings.Piece], on_output: |mut std.bytes.Bytes| -> bool)
+    needs { std.sys.Process } fails { Stopped } {
+    let cmd = std.sys.command("ffmpeg")
+    cmd.args = [
+        "-nostdin", "-v", "error", "-threads", "1",
+        "-protocol_whitelist", "file,data", "-f", "concat", "-safe", "0",
+        "-i", "data:text/plain;base64,${std.enc.base64_str(std.bytes.of_str(list_of(pieces)), .Standard)}",
+        "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy",
+        // In fragments, because it is sent while it is made.
+        "-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "pipe:1",
+    ]
+    let _ = read(cmd, "", on_output)?
+}
+
+/// What ffmpeg has to read, in its own format.
+fn list_of(pieces: [beacon.recordings.Piece]) -> str {
+    let list = "ffconcat version 1.0\n"
+    for p in pieces {
+        list.push("file 'file:${p.path.replace("'", "'\\''")}'\n")
+        list.push("inpoint ${p.from}ms\noutpoint ${p.to}ms\n")
+    }
+    list
+}

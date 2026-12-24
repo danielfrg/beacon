@@ -34,12 +34,15 @@ the server with Inertia; the others use the JSON API. Both are defined in `serve
     - [x] The Coral: about 11 ms for a picture, with one on USB.
     - [x] What was found on the timeline.
     - [ ] YOLO models.
-11. [ ] Events: following a person or animal from picture to picture, and keeping each visit once, with
+11. [x] Events: following a person or animal from picture to picture, and keeping each visit once, with
     when it started and ended, and its best picture.
-12. [ ] Events in the web client: on the timeline, and as a list for all cameras.
-13. [ ] Keeping the video of events for longer than the rest.
-14. [ ] Downloading the video between two times, or of an event, as one MP4.
-15. [ ] The cameras in Home Assistant, without MQTT. See below.
+12. [x] Events in the web client: on the timeline, and as a list for all cameras.
+13. [x] Keeping the video of events for longer than the rest: 30 days by default, but in at most half of
+    the space, so that there is always room for what is recorded now.
+14. [x] Downloading the video between two times, or of an event, as one MP4.
+15. [x] The cameras in Home Assistant, without MQTT. See below.
+16. [x] Settings in the web client: what Beacon uses, its log and its configuration. Cameras, recording, sound
+    and detection can be turned off there until Beacon starts again. The rest is only in `beacon.toml`.
 
 After that: the iOS client.
 
@@ -71,12 +74,11 @@ Useful for most homes:
 - **Decoding video on the graphics chip,** for less CPU use.
 - **Moving cameras** from the web client (ONVIF).
 - **Login,** and users who only see some cameras. Without it, whoever reaches Beacon sees everything.
-- **Health:** a page with the state of the cameras, the disk and the detector, and metrics for Prometheus.
+- **Health:** metrics for Prometheus, and what was used over time.
 
 Nice to have:
 
-- Settings in the web client. Beacon's are only in `beacon.toml`.
-- Turning detection or recording of a camera on and off without a restart.
+- Changing all settings in the web client, for good.
 - Small previews while moving along the timeline, and time-lapses.
 - Searching the recordings for motion in one part of the picture.
 - WebRTC, with less delay and talking through the camera.

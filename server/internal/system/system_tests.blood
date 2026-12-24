@@ -1,0 +1,44 @@
+namespace beacon.system
+
+test "processes are read as Linux writes them" {
+    let line = "12 (my (odd) name) S 7 12 12 0 -1 4194304 900 0 0 0 250 50 0 0 20 0 1 0 5000 90000000 2000 18446744073709551615\n"
+    let .Some(e) = parse_stat(line) else { assert false; return }
+    assert e.parent == 7
+    assert e.process == Process { id: 12, name: "my (odd) name", cpu_ms: 3000, memory: 8_192_000 }
+    for bad in ["", "12", "12 (a) S 1", "a (b) c"] { assert parse_stat(bad) is .None }
+}
+
+test "processes are read as macOS writes them" {
+    let .Some(e) = parse_ps("  12     7   2048   1:02.50 /usr/local/bin/ffmpeg") else { assert false; return }
+    assert e.parent == 7
+    assert e.process == Process { id: 12, name: "ffmpeg", cpu_ms: 62_500, memory: 2_097_152 }
+    assert parse_time("0:00.07") == 70
+    assert parse_time("2:01:02.50") == 7_262_500
+    assert parse_ps("") is .None
+}
+
+test "the computer is read" {
+    let stat = "cpu  100 0 50 800 50 0 0 0 0 0\ncpu0 1 1 1 1 1 1 1 1\n"
+    let memory = "MemTotal:       16000 kB\nMemFree:  1 kB\nMemAvailable:    8000 kB\n"
+    assert parse_machine(stat, memory) == .Some(Machine {
+        cpu_ms: 10_000, cpu_busy_ms: 1500, memory: 16_384_000, memory_free: 8_192_000,
+    })
+    assert parse_machine("", "") is .None
+}
+
+test "the disk is read" {
+    let text = "Filesystem 1024-blocks Used Available Capacity Mounted on\nmap auto 1000 200 700 23% /my disk\n"
+    assert parse_df(text) == .Some(Disk { size: 1_024_000, free: 716_800 })
+    assert parse_df("df: no such folder") is .None
+}
+
+test "Beacon finds itself and what it runs" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess } {
+        let child = std.sys.spawn_io(std.sys.command("cat"), std.sys.SpawnOptions.piped())?
+        defer std.sys.IoChild.abort(move child)
+        let found = processes()
+        assert found.any({ p => p.name == "beacon" && p.memory > 100_000 })
+        assert found.any({ p => p.name == "cat" && p.id == child.pid().to_u64() })
+        assert disk("/") is .Some(_)
+    }
+}

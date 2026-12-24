@@ -1,0 +1,23 @@
+namespace beacon.handlers.api.events
+
+/// The events of all cameras that started on one day, oldest first.
+pub fn index(day: str) -> Vec<beacon.events.Event>
+    needs { beacon.services.Cameras, beacon.services.Recordings }
+    fails { std.NotFound } {
+    let found: Vec<beacon.events.Event> = []
+    for camera in beacon.services.Cameras.list() { found.append_cloned(beacon.services.Recordings.events(camera.id, day)?) }
+    found.sort_by({ a, b => a.start.cmp(b.start) })
+    found
+}
+
+/// The best picture of an event.
+pub fn picture(id: str, event: str) -> http.Response
+    needs { beacon.services.Cameras, beacon.services.Recordings, std.sys.Fs }
+    fails { std.NotFound } {
+    let _ = beacon.services.Cameras.get(id)?
+    let path = beacon.services.Recordings.event_picture(id, event)?
+    http.Response.bytes(200, std.sys.Fs.read(path) ?? fail std.NotFound {})
+        .with_content_type("image/jpeg")
+        // There can be a better one as long as the event goes on.
+        .with_header("Cache-Control", "private, max-age=60")
+}

@@ -4,13 +4,18 @@ namespace beacon.workers.motion
 /// recordings. Gives the detector what moves. Runs until the app stops.
 pub fn watch(source: beacon.cameras.Source, recordings: beacon.recordings.Settings)
     needs {
-        beacon.services.Crops, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks,
+        beacon.services.Crops, beacon.services.Switches, std.sys.Process, std.sys.Fs, std.sys.Clock, beacon.services.Logs, std.tasks.Tasks,
     } {
     let id = source.camera.id.clone()
     let url = source.small_url ?? source.url.clone()
     let small = beacon.frames.Size { width: beacon.motion.WIDTH, height: beacon.motion.HEIGHT }
     let gray: Vec<u8> = []
     loop {
+        let switches = beacon.services.Switches.of(id)
+        if !switches.on || !switches.detect {
+            std.tasks.sleep(std.time.seconds(1)) catch { std.tasks.Cancelled {} => return }
+            continue
+        }
         // The camera can have been moved while it was gone, so everything is learned again.
         let detector = beacon.motion.Detector.new(source.ignore_motion)
         let tracker = beacon.motion.Tracker {}
@@ -28,12 +33,16 @@ pub fn watch(source: beacon.cameras.Source, recordings: beacon.recordings.Settin
                         picture: beacon.frames.cut(size, frame, square, side),
                     })
                 }
+                let switches = beacon.services.Switches.of(id)
+                switches.on && switches.detect
             })?
+            save(recordings, id, tracker.finish(), meter.finish())
+            continue
         } catch {
             beacon.ffmpeg.Stopped { reason } => {
                 save(recordings, id, tracker.finish(), meter.finish())
                 if std.tasks.scope_cancelled() { return }
-                std.sys.Stdio.eprintln("$id, motion: $reason")
+                beacon.services.Logs.add("$id, motion: $reason")
             }
         }
         // Don't hurry a camera that is restarting.
@@ -44,11 +53,11 @@ pub fn watch(source: beacon.cameras.Source, recordings: beacon.recordings.Settin
 fn save(
     recordings: beacon.recordings.Settings, camera: str,
     motion: Option<beacon.motion.Motion>, activity: Option<beacon.motion.Activity>,
-) needs { std.sys.Fs, std.sys.Stdio } {
+) needs { std.sys.Fs, beacon.services.Logs } {
     try {
         if motion is .Some(m) { beacon.recordings.add_motion(recordings, camera, m)? }
         if activity is .Some(a) { beacon.recordings.add_activity(recordings, camera, a)? }
     } catch {
-        e => std.sys.Stdio.eprintln("$camera: can't save when there was motion: $e")
+        e => beacon.services.Logs.add("$camera: can't save when there was motion: $e")
     }
 }

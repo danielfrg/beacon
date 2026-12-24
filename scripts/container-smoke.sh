@@ -27,6 +27,9 @@ grep -q Garden <<<"$page" || { echo "the page doesn't show the camera"; exit 1; 
 script=$(grep -o -m 1 '/assets/[^"]*\.js' <<<"$page")
 script=${script%%$'\n'*}
 curl --fail --silent --show-error --output /dev/null "$address$script"
+status=$(curl --fail --silent --show-error "$address/api/status")
+grep -q '"name":"beacon"' <<<"$status" || { echo "Beacon doesn't find itself: $status"; exit 1; }
+grep -q '"machine":{' <<<"$status" || { echo "the computer isn't known: $status"; exit 1; }
 echo "ok: the server"
 
 docker exec "$name" ffmpeg -version >/dev/null

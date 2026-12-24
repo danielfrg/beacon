@@ -1,0 +1,25 @@
+namespace beacon.ffmpeg
+
+test "ffmpeg is told which part of each file to read" {
+    assert list_of([
+        beacon.recordings.Piece { path: "/video/it's/a.mp4", from: 30_500, to: 60_000 },
+        beacon.recordings.Piece { path: "/video/b.mp4", from: 0, to: 1500 },
+    ]) == """
+ffconcat version 1.0
+file 'file:/video/it'\\''s/a.mp4'
+inpoint 30500ms
+outpoint 60000ms
+file 'file:/video/b.mp4'
+inpoint 0ms
+outpoint 1500ms
+
+"""
+}
+
+test "a picture becomes a JPEG" {
+    provide { std.sys.SystemProcess } {
+        let jpeg = jpeg(std.Vec.filled(16 * 16 * 3, 200u8), 16)?
+        assert jpeg.len() > 100
+        assert jpeg[0] == 0xff && jpeg[1] == 0xd8
+    }
+}

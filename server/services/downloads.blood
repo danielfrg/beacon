@@ -1,0 +1,109 @@
+namespace beacon.services
+
+/// How many downloads there can be, waiting ones too.
+const MAX_OPEN: u64 = 6
+/// How much of a download is ready at most before the client took it, so memory can't grow past it.
+const MAX_READY: u64 = 2_097_152
+/// The most a client is given at once. The server closes connections that 256 kB wait for.
+const MAX_READ: u64 = 65_536
+
+/// Recordings on their way to clients. A worker makes the video (`beacon.workers.downloads`), only as
+/// fast as the client takes it.
+pub shareable service Downloads {
+    /// Starts a download for `viewer`. False when there are too many.
+    fn open(viewer: u64, move pieces: Vec<beacon.recordings.Piece>) -> bool
+    /// Moves what is ready to `out`.
+    fn read(viewer: u64, mut out: std.bytes.Bytes) -> DownloadRead
+    fn close(viewer: u64)
+
+    /// For the workers: the next one to make.
+    fn take() -> Option<DownloadJob>
+    /// Takes `bytes`, unless there is too much ready or nobody wants it anymore.
+    fn add(job: u64, mut bytes: std.bytes.Bytes) -> DownloadAdd
+    fn end(job: u64, is_whole: bool)
+}
+
+pub struct DownloadJob { id: u64, pieces: Vec<beacon.recordings.Piece> }
+
+@derive(Copy, Eq, Show)
+pub enum DownloadRead { Some, Nothing, Done, Failed }
+
+@derive(Copy, Eq, Show)
+pub enum DownloadAdd { Taken, Full, Gone }
+
+@derive(Copy, Eq)
+enum Progress { Waiting, Running, Whole, Broken }
+
+struct Download {
+    /// Unlike any other, also when a connection has another download later.
+    id: u64,
+    viewer: u64,
+    pieces: Vec<beacon.recordings.Piece>,
+    progress: Progress,
+    ready: std.bytes.Bytes,
+}
+
+struct Open { downloads: Vec<Download>, started: u64 }
+
+pub layer Downloads.InMemory: Downloads {
+    let open_ones: std.sync.Shared<std.sync.Mutex<Open>> =
+        std.sync.Shared.new_mutex<Open>(Open { downloads: [], started: 0 })
+
+    fn open(viewer: u64, move pieces: Vec<beacon.recordings.Piece>) -> bool {
+        std.sync.Shared.with_mutex(open_ones, { mut o =>
+            o.downloads.retain({ d => d.viewer != viewer })
+            if o.downloads.len() >= MAX_OPEN { return false }
+            o.started += 1
+            o.downloads.push(Download {
+                id: o.started, viewer, pieces: pieces.clone(), progress: .Waiting, ready: std.bytes.Bytes.new(),
+            })
+            true
+        })
+    }
+    fn read(viewer: u64, mut out: std.bytes.Bytes) -> DownloadRead {
+        std.sync.Shared.with_mutex(open_ones, { mut o => {
+            let i = o.downloads.find_index({ d => d.viewer == viewer }) ?? return DownloadRead.Failed
+            let count = std.num.min(o.downloads[i].ready.len(), MAX_READ)
+            if count > 0 {
+                out.push_bytes(o.downloads[i].ready.view_range(0, count))
+                o.downloads[i].ready.consume(count)
+                return DownloadRead.Some
+            }
+            match o.downloads[i].progress {
+                .Waiting | .Running => DownloadRead.Nothing,
+                .Whole => DownloadRead.Done,
+                .Broken => DownloadRead.Failed,
+            }
+        } })
+    }
+    fn close(viewer: u64) {
+        std.sync.Shared.with_mutex(open_ones, { mut o => o.downloads.retain({ d => d.viewer != viewer }) })
+    }
+    fn take() -> Option<DownloadJob> {
+        std.sync.Shared.with_mutex(open_ones, { mut o => {
+            for i in 0..o.downloads.len() {
+                if o.downloads[i].progress != .Waiting { continue }
+                o.downloads[i].progress = .Running
+                return .Some(DownloadJob { id: o.downloads[i].id, pieces: o.downloads[i].pieces.clone() })
+            }
+            let nothing: Option<DownloadJob> = .None
+            nothing
+        } })
+    }
+    fn add(job: u64, mut bytes: std.bytes.Bytes) -> DownloadAdd {
+        std.sync.Shared.with_mutex(open_ones, { mut o => {
+            let i = o.downloads.find_index({ d => d.id == job }) ?? return DownloadAdd.Gone
+            if o.downloads[i].ready.len() >= MAX_READY { return DownloadAdd.Full }
+            o.downloads[i].ready.push_bytes(bytes.view_of())
+            bytes.clear()
+            DownloadAdd.Taken
+        } })
+    }
+    fn end(job: u64, is_whole: bool) {
+        std.sync.Shared.with_mutex(open_ones, { mut o =>
+            for i in 0..o.downloads.len() {
+                if o.downloads[i].id == job { o.downloads[i].progress = if is_whole { .Whole } else { .Broken } }
+            }
+        })
+    }
+}

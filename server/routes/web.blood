@@ -15,6 +15,14 @@ pub service Web {
     @http.request(req)
     fn history(id: str, req: http.Request) -> http.Response fails { std.NotFound }
 
+    @http.get(path: "/events")
+    @http.request(req)
+    fn events(req: http.Request) -> http.Response
+
+    @http.get(path: "/settings")
+    @http.request(req)
+    fn settings(req: http.Request) -> http.Response
+
     @http.get(path: "/assets/{file}")
     fn asset(file: str) -> http.Response fails { std.NotFound }
 

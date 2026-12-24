@@ -23,9 +23,20 @@ layer TestRecordings: beacon.services.Recordings {
     fn activity(_camera: str, day: str) -> Vec<beacon.motion.Activity> fails { std.NotFound } {
         if day == "2026-01-05" { [beacon.motion.Activity { time: 10_000, amount: 83 }] } else { fail std.NotFound {} }
     }
-    fn sightings(_camera: str, _day: str) -> Vec<beacon.detection.Sighting> fails { std.NotFound } {
+    fn events(camera: str, day: str) -> Vec<beacon.events.Event> fails { std.NotFound } {
+        if day != "2026-01-05" { fail std.NotFound {} }
         let area = beacon.motion.Area { left: 1, top: 2, right: 30, bottom: 40 }
-        [beacon.detection.Sighting { time: 10_000, label: "person", score: 80, area }]
+        [beacon.events.Event {
+            id: "10000-1", camera: camera.clone(), label: "person", start: 10_000, end: 15_000, score: 80, area, has_video: true,
+        }]
+    }
+    fn event_days(_camera: str) -> Vec<str> { ["2026-01-05", "2026-01-06"] }
+    fn event_picture(_camera: str, id: str) -> str fails { std.NotFound } {
+        if id == "10000-1" { "/event.jpg" } else { fail std.NotFound {} }
+    }
+    fn between(camera: str, from: i64, _to: i64) -> Vec<beacon.recordings.Piece> {
+        if from >= 5000 { return [] }
+        [beacon.recordings.Piece { path: "/rec/$camera.mp4", from: 0, to: 1000 }]
     }
     fn path(_camera: str, file: str) -> str fails { std.NotFound } {
         if file == "2026-01-05T10-00-00.mp4" { "/rec.mp4" } else { fail std.NotFound {} }
@@ -34,6 +45,18 @@ layer TestRecordings: beacon.services.Recordings {
 
 layer TestAssets: beacon.inertia.Assets {
     fn current() -> beacon.inertia.Frontend { beacon.inertia.Frontend { tags: "", version: "v1" } }
+}
+
+layer TestConfig: beacon.services.Config {
+    fn text() -> str { "[server]" }
+    fn can_record() -> bool { true }
+    fn can_detect() -> bool { false }
+}
+
+fn sources() -> Vec<beacon.cameras.Source> {
+    [beacon.cameras.Source {
+        camera: porch(), url: "rtsp://192.0.2.10/a", small_url: .None, sound: true, ignore_motion: [], find: [],
+    }]
 }
 
 /// The app over that camera, with files in memory.
@@ -46,7 +69,14 @@ bundle TestApp = {
     TestRecordings,
     TestFiles,
     TestAssets,
+    TestConfig,
+    beacon.services.Switches.InMemory,
+    beacon.services.Status.InMemory,
+    beacon.services.Logs.InMemory,
     std.sys.MemFs,
+    std.sys.Clock.Live,
+    std.sys.SystemProcess,
+    std.sys.SystemStdio,
 }
 
 const VISIT: str = "X-Inertia: true\r\nX-Inertia-Version: v1\r\n"
@@ -142,11 +172,14 @@ test "live video goes to whoever watches, until it ends" {
 }
 
 test "the live route is next to the others" {
-    provide { TestApp, beacon.routes.WithLive, beacon.services.Videos.InMemory } {
+    provide { TestApp, beacon.routes.WithStreams, beacon.services.Videos.InMemory, beacon.services.Downloads.InMemory } {
         let server = http.TestServer.new()?
         assert server.get("/healthz").status == 200
         assert server.get("/api/cameras").status == 200
         assert server.get("/api/cameras/attic/live").status == 404
+        assert server.get("/api/cameras/attic/download?from=1000&to=2000").status == 404
+        assert server.get("/api/cameras/porch/download?from=6000&to=7000").status == 404
+        assert server.get("/api/cameras/porch/download?from=2000&to=1000").status == 400
     }
 }
 
@@ -186,17 +219,141 @@ test "how much moved is listed for a day" {
     }
 }
 
-test "what was seen is listed for a day" {
+test "events of all cameras are listed for a day, with a picture" {
     provide { TestApp } {
-        assert http.call(.Get, "/api/cameras/porch/sightings/2026-01-05").body
-            == .Text(r#"[{"time":10000,"label":"person","score":80,"area":{"left":1,"top":2,"right":30,"bottom":40}}]"#)
-        assert http.call(.Get, "/api/cameras/attic/sightings/2026-01-05").status == 404
+        assert http.call(.Get, "/api/events/2026-01-05").body
+            == .Text(r#"[{"id":"10000-1","camera":"porch","label":"person","start":10000,"end":15000,"score":80,"area":{"left":1,"top":2,"right":30,"bottom":40},"has_video":true}]"#)
+        assert http.call(.Get, "/api/events/monday").status == 404
+
+        assert http.call(.Get, "/api/cameras/porch/events/10000-1/picture").status == 404
+        std.sys.write_text("/event.jpg", "jpeg")?
+        let picture = http.call(.Get, "/api/cameras/porch/events/10000-1/picture")
+        assert picture.status == 200
+        assert picture.content_type == "image/jpeg"
+        assert http.call(.Get, "/api/cameras/porch/events/2-1/picture").status == 404
+        assert http.call(.Get, "/api/cameras/attic/events/10000-1/picture").status == 404
+    }
+}
+
+test "the events page is given the days, newest first" {
+    provide { TestApp } {
+        assert http.call(.Get, "/events", VISIT).body
+            == .Text(r#"{"component":"Events/Index","props":{"cameras":[{"id":"porch","name":"Porch"}],"days":["2026-01-06","2026-01-05"]},"url":"/events","version":"v1"}"#)
+    }
+}
+
+test "the settings page is given what is on, and the configuration" {
+    provide { TestApp } {
+        beacon.services.Switches.start(sources(), true)
+        assert http.call(.Get, "/settings", VISIT).body
+            == .Text(r#"{"component":"Settings/Index","props":{"cameras":[{"camera":{"id":"porch","name":"Porch"},"switches":{"on":true,"record":true,"sound":true,"detect":true}}],"config":"[server]","can_record":true,"can_detect":false},"url":"/settings","version":"v1"}"#)
+    }
+}
+
+test "what Beacon does with a camera can be changed, and that is in the log" {
+    provide { TestApp } {
+        beacon.services.Switches.start(sources(), true)
+        let url = "/api/cameras/porch/switches"
+        let off = r#"{"on":true,"record":false,"sound":true,"detect":false}"#
+        let json = "Content-Type: application/json\r\n"
+        assert http.call(.Put, url, json, off).body == .Text(off.clone())
+        assert http.call(.Get, url).body == .Text(off.clone())
+        assert !beacon.services.Switches.of("porch").record
+        assert http.call(.Put, url, json, r#"{"on":false}"#).status >= 400
+        assert http.call(.Put, "/api/cameras/attic/switches", json, off).status == 404
+        assert !beacon.services.Switches.of("attic").on
+
+        let said = beacon.services.Logs.list().map({ l => l.text.clone() })
+        assert said == ["porch: recording turned off", "porch: detection turned off"]
+        let .Text(log) = http.call(.Get, "/api/logs").body else { assert false; return }
+        assert log.contains("porch: recording turned off")
+    }
+}
+
+test "nothing can be recorded without a folder for it" {
+    provide { beacon.services.Switches.InMemory } {
+        beacon.services.Switches.start(sources(), false)
+        let all = beacon.cameras.Switches { on: true, record: true, sound: true, detect: true }
+        beacon.services.Switches.set("porch", all)
+        assert beacon.services.Switches.of("porch") == beacon.cameras.Switches { record: false, detect: false, ..all }
+    }
+}
+
+test "the status says how things are" {
+    provide { TestApp } {
+        let .Text(before) = http.call(.Get, "/api/status").body else { assert false; return }
+        assert before.contains(r#""cameras":[{"id":"porch","is_connected":false}]"#)
+        assert before.contains(r#""storage":null"#)
+        beacon.services.Pictures.put("porch", [1])
+        beacon.services.Status.set_detector("running", "cpu")
+        beacon.services.Status.looked(4000)
+        let .Text(after) = http.call(.Get, "/api/status").body else { assert false; return }
+        assert after.contains(r#""is_connected":true"#)
+        assert after.contains(r#""detector":{"state":"running","device":"cpu","pictures":1,"picture_us":4000}"#)
+    }
+}
+
+test "the log has a limit" {
+    provide { std.sys.SystemStdio, std.sys.Clock.Live, beacon.services.Logs.InMemory } {
+        let long = "a".repeat(2000)
+        beacon.services.Logs.add(long)
+        assert beacon.services.Logs.list()[0].text.len() < 600
+        for i in 0..600 { beacon.services.Logs.add("$i") }
+        let lines = beacon.services.Logs.list()
+        assert lines.len() == 500
+        assert lines[499].text == "599"
+    }
+}
+
+test "a download is sent as it is made, and never piles up" {
+    provide { beacon.services.Downloads.InMemory } {
+        let piece = beacon.recordings.Piece { path: "/a.mp4", from: 0, to: 1000 }
+        let out = std.bytes.Bytes.new()
+        assert beacon.services.Downloads.open(1, [piece])
+        assert beacon.handlers.api.downloads.next(1, mut out) == .Wait
+        let .Some(job) = beacon.services.Downloads.take() else { assert false; return }
+        assert beacon.services.Downloads.take() is .None
+
+        let made = std.bytes.Bytes.new()
+        made.push_str("video")
+        assert beacon.services.Downloads.add(job.id, mut made) == .Taken
+        assert made.is_empty()
+        assert beacon.handlers.api.downloads.next(1, mut out) == .More
+        assert out.to_str()? == "video"
+        assert beacon.handlers.api.downloads.next(1, mut out) == .Wait
+
+        made.push_bytes([0u8; 3_000_000])
+        assert beacon.services.Downloads.add(job.id, mut made) == .Taken
+        made.push_str("more")
+        assert beacon.services.Downloads.add(job.id, mut made) == .Full
+        assert beacon.handlers.api.downloads.next(1, mut out) == .More
+        assert out.len() < 131_072
+        while beacon.handlers.api.downloads.next(1, mut out) == .More {}
+        assert out.len() == 3_000_005
+        beacon.services.Downloads.end(job.id, true)
+        assert beacon.handlers.api.downloads.next(1, mut out) == .Done
+
+        beacon.services.Downloads.close(1)
+        assert beacon.services.Downloads.add(job.id, mut made) == .Gone
+    }
+}
+
+test "a broken download isn't taken for a whole one, and there can't be many" {
+    provide { beacon.services.Downloads.InMemory } {
+        let out = std.bytes.Bytes.new()
+        for viewer in 1..7 { assert beacon.services.Downloads.open(viewer, []) }
+        assert !beacon.services.Downloads.open(7, [])
+        let .Some(job) = beacon.services.Downloads.take() else { assert false; return }
+        beacon.services.Downloads.end(job.id, false)
+        assert beacon.handlers.api.downloads.next(1, mut out) == .Abort
+        beacon.services.Downloads.close(1)
+        assert beacon.services.Downloads.open(7, [])
     }
 }
 
 test "only recordings can be asked for" {
     let settings = beacon.recordings.Settings {
-        dir: "/rec", keep_days: 1, max_bytes: .None, free_percent: 0, cameras: [],
+        dir: "/rec", keep_days: 1, keep_event_days: 1, max_bytes: .None, free_percent: 0, cameras: [],
     }
     provide { std.sys.MemFs, std.sys.Clock.Live, beacon.services.Recordings.In(.Some(settings)) } {
         assert beacon.services.Recordings.path("porch", "2026-01-05T10-00-00.mp4")? == "/rec/porch/2026-01-05T10-00-00.mp4"

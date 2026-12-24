@@ -1,0 +1,21 @@
+namespace beacon.handlers.events
+
+/// The props of `web/src/pages/Events/Index.svelte`. It asks the API for the events of each day.
+@derive(std.Json)
+struct Index {
+    cameras: Vec<beacon.cameras.Camera>,
+    /// The days in UTC with events, newest first.
+    days: Vec<str>,
+}
+
+/// The page with what was seen by all cameras.
+pub fn index(req: http.Request) -> http.Response
+    needs { beacon.services.Cameras, beacon.services.Recordings, beacon.inertia.Assets } {
+    let cameras = beacon.services.Cameras.list()
+    let days: Vec<str> = []
+    for camera in cameras { days.append_cloned(beacon.services.Recordings.event_days(camera.id)) }
+    days.sort()
+    days.dedup()
+    days.reverse()
+    beacon.inertia.render(req, "Events/Index", Index { cameras, days })
+}

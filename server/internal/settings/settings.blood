@@ -12,7 +12,9 @@ pub struct Settings {
     web: str,
     /// `BEACON_VITE`: the address of Vite's dev server, to use it instead of the built frontend.
     vite: Option<str>,
-    /// From the file `BEACON_CONFIG`, see `beacon.example.toml`.
+    /// The text of the file `BEACON_CONFIG`, without passwords.
+    config: str,
+    /// From that file, see `beacon.example.toml`.
     cameras: Vec<beacon.cameras.Source>,
     /// From the same file. `.None` to not record.
     recordings: Option<beacon.recordings.Settings>,
@@ -36,6 +38,7 @@ pub fn load() -> Settings needs { std.sys.Env, std.sys.Fs } fails { Invalid } {
         port: load_port()?,
         web: std.sys.Env.var("BEACON_WEB") ?? "../web/dist",
         vite: std.sys.Env.var("BEACON_VITE"),
+        config: without_passwords(text),
         cameras: parse_cameras(doc)?,
         recordings: parse_recordings(doc)?,
         detector: parse_detector(doc)?,

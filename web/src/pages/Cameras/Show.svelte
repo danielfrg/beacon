@@ -17,7 +17,6 @@
   {#snippet tools()}
     <nav>
       <Link class="button" href={`/cameras/${encodeURIComponent(camera.id)}/history`}>History</Link>
-      <Link class="button" href="/">All cameras</Link>
     </nav>
   {/snippet}
 

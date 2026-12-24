@@ -25,10 +25,32 @@ pub service Api {
     @http.get(path: "/cameras/{id}/activity/{day}")
     fn activity(id: str, day: str) -> Vec<beacon.motion.Activity> fails { std.NotFound }
 
-    /// What was seen on a day in UTC: each kind of thing once for every ten seconds, from `time`, with how
-    /// sure the model was and where it was, both in percent. Oldest first.
-    @http.get(path: "/cameras/{id}/sightings/{day}")
-    fn sightings(id: str, day: str) -> Vec<beacon.detection.Sighting> fails { std.NotFound }
+    /// The visits of people and animals to all cameras that started on a day in UTC, oldest first. One
+    /// that goes on is there too, and is saved again every minute.
+    @http.get(path: "/events/{day}")
+    fn events(day: str) -> Vec<beacon.events.Event> fails { std.NotFound }
+
+    /// The best picture of an event, as a JPEG.
+    @http.get(path: "/cameras/{id}/events/{event}/picture")
+    fn event_picture(id: str, event: str) -> http.Response fails { std.NotFound }
+
+    /// What Beacon does with a camera now.
+    @http.get(path: "/cameras/{id}/switches")
+    fn switches(id: str) -> beacon.cameras.Switches fails { std.NotFound }
+
+    /// Changes that until Beacon starts again. Returns how it is now: without `[recordings]` in the
+    /// configuration file, `record` and `detect` stay off.
+    @http.put(path: "/cameras/{id}/switches")
+    @http.body(switches)
+    fn set_switches(id: str, switches: beacon.cameras.Switches) -> beacon.cameras.Switches fails { std.NotFound }
+
+    /// How Beacon is doing, and what it uses.
+    @http.get(path: "/status")
+    fn status() -> beacon.handlers.api.system.Status
+
+    /// The last things Beacon said, oldest first.
+    @http.get(path: "/logs")
+    fn logs() -> Vec<beacon.services.LogLine>
 
     /// A recording, as an MP4. Needs a `Range` header, and can send less than it asks for.
     @http.get(path: "/cameras/{id}/recordings/{file}")

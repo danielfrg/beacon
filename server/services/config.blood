@@ -1,0 +1,16 @@
+namespace beacon.services
+
+/// The configuration file Beacon started with.
+pub service Config {
+    /// Its text, without passwords.
+    fn text() -> str
+    /// Whether it says where to record, and with what to find out what moves.
+    fn can_record() -> bool
+    fn can_detect() -> bool
+}
+
+pub layer Config.Of(config: str, has_recordings: bool, has_detector: bool): Config {
+    fn text() -> str { config.clone() }
+    fn can_record() -> bool { has_recordings }
+    fn can_detect() -> bool { has_detector }
+}

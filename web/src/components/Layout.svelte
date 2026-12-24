@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Link, page } from "@inertiajs/svelte";
   import type { Snippet } from "svelte";
   import ThemeChoice from "./ThemeChoice.svelte";
 
@@ -8,17 +9,32 @@
     fill = false,
     children,
   }: {
-    heading: Snippet;
+    /** For pages below one of those in the menu. */
+    heading?: Snippet;
     tools?: Snippet;
     /** The page is as high as the window, and goes up to its edges. */
     fill?: boolean;
     children: Snippet;
   } = $props();
+
+  const menu = [
+    ["Cameras", "/"],
+    ["Events", "/events"],
+    ["Settings", "/settings"],
+  ] as const;
+  const isCurrent = (href: string) => page.url.split("?")[0] === href;
 </script>
 
 <div class={{ fill }}>
   <header>
-    <div class="heading">{@render heading()}</div>
+    <div class="start">
+      <nav aria-label="Beacon">
+        {#each menu as [name, href] (href)}
+          <Link class="menu" {href} aria-current={isCurrent(href) ? "page" : undefined}>{name}</Link>
+        {/each}
+      </nav>
+      {#if heading}<div class="heading">{@render heading()}</div>{/if}
+    </div>
     <div class="tools">
       {@render tools?.()}
       <ThemeChoice />
@@ -38,6 +54,35 @@
     min-height: var(--header);
     padding: 0.5rem var(--edge);
     border-bottom: 1px solid var(--line);
+  }
+
+  .start {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1rem;
+  }
+
+  .start nav {
+    gap: 0.15rem;
+    margin-left: -0.6rem;
+  }
+
+  .start :global(.menu) {
+    padding: 0.3rem 0.6rem;
+    border-radius: var(--radius);
+    color: var(--muted);
+    font-size: 0.875rem;
+    font-weight: 560;
+  }
+
+  .start :global(.menu:hover),
+  .start :global(.menu[aria-current]) {
+    color: var(--text);
+  }
+
+  .start :global(.menu[aria-current]) {
+    background: var(--raised);
   }
 
   .heading {

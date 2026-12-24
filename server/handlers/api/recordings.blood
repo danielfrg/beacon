@@ -27,14 +27,6 @@ pub fn activity(id: str, day: str) -> Vec<beacon.motion.Activity>
     beacon.services.Recordings.activity(id, day)?
 }
 
-/// What was seen in front of a camera on one day, oldest first.
-pub fn sightings(id: str, day: str) -> Vec<beacon.detection.Sighting>
-    needs { beacon.services.Cameras, beacon.services.Recordings }
-    fails { std.NotFound } {
-    let _ = beacon.services.Cameras.get(id)?
-    beacon.services.Recordings.sightings(id, day)?
-}
-
 /// The piece of a recording the `Range` header asks for, or the start of it.
 pub fn show(id: str, file: str, req: http.Request) -> http.Response
     needs { beacon.services.Cameras, beacon.services.Recordings, std.sys.Fs }

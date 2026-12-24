@@ -7,6 +7,8 @@ pub struct Settings {
     dir: str,
     /// For cameras without their own.
     keep_days: u64,
+    /// The same, for recordings with an event.
+    keep_event_days: u64,
     /// The most all recordings together can take. `.None` for no limit.
     max_bytes: Option<u64>,
     /// How much of a size limit is made free when it is passed, so that it isn't passed again right
@@ -21,6 +23,7 @@ pub struct Settings {
 pub struct CameraLimits {
     camera: str,
     keep_days: Option<u64>,
+    keep_event_days: Option<u64>,
     /// The most this camera's recordings can take.
     max_bytes: Option<u64>,
 }
@@ -33,6 +36,8 @@ pub struct Recording {
     bytes: u64,
     /// When something was last added to it.
     changed: std.time.Timestamp,
+    /// Whether there is an event in it.
+    has_event: bool = false,
 }
 
 /// A recording that can be watched. Times are milliseconds since 1970.
@@ -56,20 +61,53 @@ pub fn prepare(settings: Settings, camera: str) needs { std.sys.Fs } fails { std
 
 /// Deletes the recordings that are too old, and the oldest ones when a size limit is passed.
 pub fn clean(settings: Settings) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
-    for r in too_many(settings, list(settings.dir)?, std.sys.Clock.wall()) {
+    let now = std.sys.Clock.wall()
+    for r in too_many(settings, list(settings)?, now) {
         std.sys.Fs.remove("${settings.camera_dir(r.camera)}/${r.file}")?
     }
     for folder in std.sys.Fs.list(settings.dir)? {
-        if folder.kind == .Dir { clean_motion(settings, folder.name)? }
+        if folder.kind != .Dir { continue }
+        clean_motion(settings, folder.name)?
+        clean_events(settings, folder.name, now)?
     }
 }
 
-/// Every recording in `dir`. Other files there are left alone.
-fn list(dir: str) -> Vec<Recording> needs { std.sys.Fs } fails { std.sys.IoError } {
+/// How much a camera's recordings take.
+@derive(std.Json, Eq, Show)
+pub struct Stored {
+    camera: str,
+    bytes: u64,
+    /// The part of it with events.
+    event_bytes: u64,
+    /// When the oldest one starts, in milliseconds since 1970. 0 without any.
+    oldest: i64,
+}
+
+/// How much the recordings of each camera take.
+pub fn stored(settings: Settings) -> Vec<Stored> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let found: Vec<Stored> = []
+    let recordings = list(settings)?
+    recordings.sort_by({ a, b => a.file.cmp(b.file) })
+    for r in recordings {
+        let i = found.find_index({ s => s.camera == r.camera }) ?? {
+            let start = (start_of(r.file) ?? continue).ns / 1_000_000
+            found.push(Stored { camera: r.camera.clone(), bytes: 0, event_bytes: 0, oldest: start })
+            found.len() - 1
+        }
+        found[i].bytes += r.bytes
+        if r.has_event { found[i].event_bytes += r.bytes }
+    }
+    found
+}
+
+/// Every recording there is. Other files are left alone.
+fn list(settings: Settings) -> Vec<Recording> needs { std.sys.Fs } fails { std.sys.IoError } {
     let found: Vec<Recording> = []
-    for folder in std.sys.Fs.list(dir)? {
+    for folder in std.sys.Fs.list(settings.dir)? {
         if folder.kind != .Dir { continue }
-        for r in list_camera(dir, folder.name)? { found.push(r.clone()) }
+        let recordings = list_camera(settings.dir, folder.name)?
+        mark_events(settings, folder.name, mut recordings)?
+        for r in recordings { found.push(r.clone()) }
     }
     found
 }
@@ -123,7 +161,7 @@ fn too_many(settings: Settings, move recordings: Vec<Recording>, now: std.time.T
     let going: Vec<Recording> = []
     let kept: Vec<Recording> = []
     for r in recordings {
-        if r.file < oldest_kept(settings, r.camera, now) { going.push(r.clone()) } else { kept.push(r.clone()) }
+        if r.file < oldest_kept(settings, r.camera, now, r.has_event) { going.push(r.clone()) } else { kept.push(r.clone()) }
     }
     for own in settings.cameras {
         let .Some(max) = own.max_bytes else { continue }
@@ -135,38 +173,74 @@ fn too_many(settings: Settings, move recordings: Vec<Recording>, now: std.time.T
     going
 }
 
-/// The name of the oldest recording the camera can keep.
-fn oldest_kept(settings: Settings, camera: str, now: std.time.Timestamp) -> str {
-    let keep_days = settings.keep_days
+/// The name of the oldest recording the camera can keep, with an event in it or without.
+fn oldest_kept(settings: Settings, camera: str, now: std.time.Timestamp, has_event: bool) -> str {
+    let (keep_days, keep_event_days) = (settings.keep_days, settings.keep_event_days)
     for own in settings.cameras {
-        if own.camera == camera { keep_days = own.keep_days ?? keep_days }
+        if own.camera != camera { continue }
+        keep_days = own.keep_days ?? keep_days
+        keep_event_days = own.keep_event_days ?? keep_event_days
     }
+    if has_event { keep_days = std.num.max(keep_days, keep_event_days) }
     let age = std.time.seconds(keep_days.to_i64() * 86_400)
     file_name(std.time.add(now, std.time.Duration { ns: 0 - age.ns }) ?? now)
 }
 
-/// When the recordings of `camera`, or of all cameras, take more than `max`, moves the oldest ones to
-/// `going` until `free_percent` of `max` is free. Returns the others.
+/// When the recordings of `camera`, or of all cameras, take more than `max`, moves some to `going` until
+/// `free_percent` of `max` is free: the oldest ones without events, and then the oldest ones with. But
+/// first events are cut down to half of `max`, or there could be no room for what is recorded now.
+/// Returns the others.
 fn make_room(
     move recordings: Vec<Recording>, camera: Option<str>, max: u64, free_percent: u64, mut going: Vec<Recording>,
 ) -> Vec<Recording> {
-    let bytes = 0u64
+    let (bytes, event_bytes) = (0u64, 0u64)
     for r in recordings {
-        if r.camera == (camera ?? r.camera) { bytes += r.bytes }
+        if r.camera != (camera ?? r.camera) { continue }
+        bytes += r.bytes
+        if r.has_event { event_bytes += r.bytes }
     }
     if bytes <= max { return recordings }
 
     let target = max * (100 - free_percent) / 100
-    let kept: Vec<Recording> = []
-    for r in recordings {
-        if bytes > target && r.camera == (camera ?? r.camera) {
+    for (with_event, event_target) in [(true, max / 2), (false, 0), (true, 0)] {
+        let kept: Vec<Recording> = []
+        for r in recordings {
+            let is_going = r.camera == (camera ?? r.camera) && r.has_event == with_event && bytes > target
+                && (!with_event || event_bytes > event_target)
+            if !is_going {
+                kept.push(r.clone())
+                continue
+            }
             bytes -= r.bytes
+            if with_event { event_bytes -= r.bytes }
             going.push(r.clone())
-        } else {
-            kept.push(r.clone())
         }
+        recordings = kept
     }
-    kept
+    recordings
+}
+
+/// A part of a recording: from `from` to `to`, in milliseconds from its start.
+@derive(Eq, Show)
+pub struct Piece { path: str, from: u64, to: u64 }
+
+/// The video of a camera between two times, in milliseconds since 1970, without what wasn't recorded.
+pub fn between(settings: Settings, camera: str, from: i64, to: i64) -> Vec<Piece>
+    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    pieces_of(clips(settings, camera)?, settings.camera_dir(camera), from, to)
+}
+
+fn pieces_of(clips: Vec<Clip>, dir: str, from: i64, to: i64) -> Vec<Piece> {
+    let pieces: Vec<Piece> = []
+    for clip in clips {
+        let (start, end) = (std.num.max(from, clip.start), std.num.min(to, clip.end))
+        if start >= end { continue }
+        pieces.push(Piece {
+            path: "$dir/${clip.file}",
+            from: (start - clip.start).to_u64(), to: (end - clip.start).to_u64(),
+        })
+    }
+    pieces
 }
 
 /// The name of a recording that starts at `time`. `ffmpeg` is given the same format.

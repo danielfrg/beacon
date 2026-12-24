@@ -61,6 +61,7 @@ test "recordings are off unless they have a folder" {
     let .Some(plain) = load_from([FILE], "[recordings]\ndir = \"/media\"")?.recordings else { assert false; return }
     assert plain.dir == "/media"
     assert plain.keep_days == 7
+    assert plain.keep_event_days == 30
     assert plain.max_bytes is .None
     assert plain.free_percent == 20
     assert plain.cameras.is_empty()
@@ -74,7 +75,7 @@ test "recordings have limits, and can be in the user's folder" {
     assert r.max_bytes == .Some(5_000_000_000)
     assert r.free_percent == 0
 
-    for bad in ["keep_days = 0", "max_gb = 0", "max_gb = 0.5", "free_percent = 91", "free_percent = -1"] {
+    for bad in ["keep_days = 0", "keep_event_days = 0", "max_gb = 0", "max_gb = 0.5", "free_percent = 91", "free_percent = -1"] {
         assert load_from([FILE], "[recordings]\ndir = \"/media\"\n$bad").is_err()
     }
 }
@@ -85,9 +86,9 @@ fn camera_with(recordings: str) -> str {
 }
 
 test "a camera can have its own limits for recordings" {
-    let .Some(r) = load_from([FILE], camera_with("{ keep_days = 3, max_gb = 50 }"))?.recordings else { assert false; return }
+    let .Some(r) = load_from([FILE], camera_with("{ keep_days = 3, keep_event_days = 9, max_gb = 50 }"))?.recordings else { assert false; return }
     assert r.cameras == [
-        beacon.recordings.CameraLimits { camera: "a", keep_days: .Some(3), max_bytes: .Some(50_000_000_000) },
+        beacon.recordings.CameraLimits { camera: "a", keep_days: .Some(3), keep_event_days: .Some(9), max_bytes: .Some(50_000_000_000) },
     ]
     // The one that isn't set is the same as for the others.
     let .Some(r) = load_from([FILE], camera_with("{ max_gb = 50 }"))?.recordings else { assert false; return }

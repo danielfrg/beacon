@@ -5,10 +5,12 @@ pub fn main() fails { std.sys.IoError, http.RouteConflict, beacon.settings.Inval
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let settings = beacon.settings.load()?
         let frontend = beacon.bootstrap.frontend(settings)?
+        let (can_record, can_detect) = (settings.recordings is .Some(_), settings.detector is .Some(_))
         provide {
             beacon.bootstrap.App,
             beacon.services.Cameras.Of(settings.cameras),
             beacon.services.Recordings.In(settings.recordings),
+            beacon.services.Config.Of(settings.config, can_record, can_detect),
             beacon.services.WebFiles.In(settings.web),
             beacon.inertia.Assets.Of(frontend),
         } {

@@ -8,8 +8,14 @@ pub service Recordings {
     fn motion(camera: str) -> Vec<beacon.motion.Motion>
     /// How much moved on a day in UTC, like `2026-01-31`, oldest first.
     fn activity(camera: str, day: str) -> Vec<beacon.motion.Activity> fails { std.NotFound }
-    /// What was seen on a day in UTC, oldest first.
-    fn sightings(camera: str, day: str) -> Vec<beacon.detection.Sighting> fails { std.NotFound }
+    /// The events that started on a day in UTC, oldest first.
+    fn events(camera: str, day: str) -> Vec<beacon.events.Event> fails { std.NotFound }
+    /// The days with events, oldest first.
+    fn event_days(camera: str) -> Vec<str>
+    /// Where the picture of an event is.
+    fn event_picture(camera: str, id: str) -> str fails { std.NotFound }
+    /// The video between two times, in milliseconds since 1970.
+    fn between(camera: str, from: i64, to: i64) -> Vec<beacon.recordings.Piece>
     /// Where the file of a clip is.
     fn path(camera: str, file: str) -> str fails { std.NotFound }
 }
@@ -28,9 +34,23 @@ pub layer Recordings.In(settings: Option<beacon.recordings.Settings>): Recording
         let .Some(s) = settings else { return [] }
         beacon.recordings.activity(s, camera, day)?
     }
-    fn sightings(camera: str, day: str) -> Vec<beacon.detection.Sighting> fails { std.NotFound } {
+    fn events(camera: str, day: str) -> Vec<beacon.events.Event> fails { std.NotFound } {
         let .Some(s) = settings else { return [] }
-        beacon.recordings.sightings(s, camera, day)?
+        let events = beacon.recordings.events(s, camera, day)?
+        beacon.recordings.find_video(s, camera, mut events) ?? ()
+        events
+    }
+    fn event_days(camera: str) -> Vec<str> {
+        let .Some(s) = settings else { return [] }
+        beacon.recordings.event_days(s, camera) ?? []
+    }
+    fn event_picture(camera: str, id: str) -> str fails { std.NotFound } {
+        let .Some(s) = settings else { fail std.NotFound {} }
+        beacon.recordings.event_picture(s, camera, id) ?? fail std.NotFound {}
+    }
+    fn between(camera: str, from: i64, to: i64) -> Vec<beacon.recordings.Piece> {
+        let .Some(s) = settings else { return [] }
+        beacon.recordings.between(s, camera, from, to) ?? []
     }
     fn path(camera: str, file: str) -> str fails { std.NotFound } {
         let .Some(s) = settings else { fail std.NotFound {} }

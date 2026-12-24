@@ -1,0 +1,64 @@
+namespace beacon.services
+
+/// How the detector is doing.
+@derive(std.Json, Eq, Show)
+pub struct DetectorStatus {
+    /// `off`, `starting`, `running` or `failed`.
+    state: str,
+    /// `cpu` or `coral`.
+    device: str,
+    /// How many pictures it looked at since it started.
+    pictures: u64,
+    /// How long it takes for one, in microseconds, on average for the last ones.
+    picture_us: u64,
+}
+
+/// Where the recordings are, and how much they take.
+@derive(std.Json, Eq, Show)
+pub struct Storage {
+    disk: Option<beacon.system.Disk>,
+    cameras: Vec<beacon.recordings.Stored>,
+}
+
+/// What the workers know about how things are going.
+pub shareable service Status {
+    /// When Beacon started, in milliseconds since 1970.
+    fn started() -> i64
+    fn detector() -> DetectorStatus
+    fn set_detector(state: str, device: str)
+    /// The detector looked at a picture, for so many microseconds.
+    fn looked(took: u64)
+    /// `.None` until it is known.
+    fn storage() -> Option<Storage>
+    fn set_storage(storage: Storage)
+}
+
+struct Known { detector: DetectorStatus, storage: Option<Storage> }
+
+fn wall_ms() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
+
+pub layer Status.InMemory: Status needs { std.sys.Clock } {
+    let start: i64 = wall_ms()
+    let known: std.sync.Shared<std.sync.Mutex<Known>> = std.sync.Shared.new_mutex<Known>(Known {
+        detector: DetectorStatus { state: "off", device: "", pictures: 0, picture_us: 0 }, storage: .None,
+    })
+
+    fn started() -> i64 { start }
+    fn detector() -> DetectorStatus { std.sync.Shared.with_mutex(known, { mut k => k.detector.clone() }) }
+    fn set_detector(state: str, device: str) {
+        std.sync.Shared.with_mutex(known, { mut k =>
+            k.detector = DetectorStatus { state: state.clone(), device: device.clone(), pictures: 0, picture_us: 0 }
+        })
+    }
+    fn looked(took: u64) {
+        std.sync.Shared.with_mutex(known, { mut k =>
+            let before = if k.detector.pictures == 0 { took } else { k.detector.picture_us }
+            k.detector.picture_us = (before * 19 + took) / 20
+            k.detector.pictures += 1
+        })
+    }
+    fn storage() -> Option<Storage> { std.sync.Shared.with_mutex(known, { mut k => k.storage.clone() }) }
+    fn set_storage(storage: Storage) {
+        std.sync.Shared.with_mutex(known, { mut k => k.storage = .Some(storage.clone()) })
+    }
+}

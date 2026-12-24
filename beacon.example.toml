@@ -19,19 +19,21 @@ ignore_motion = [{ left = 65, top = 0, right = 100, bottom = 10 }]
 id = "garden"
 name = "Garden"
 url = "rtsp://{BEACON_CAMERA_USER}:{BEACON_CAMERA_PASSWORD}@192.0.2.11:554/stream"
-recordings = { keep_days = 3, max_gb = 50 }  # optional, either or both: limits for this camera only
+recordings = { keep_days = 3, max_gb = 50 }  # optional, any of them: limits for this camera only
 find = ["person", "car"]                     # optional: what the detector looks for here
 
 # Records every camera, all the time, and looks for motion. Without this section nothing is recorded. A camera can easily
 # fill 40 GB a day, so recordings are deleted when they are too old, and the oldest ones when they take
-# too much space. Recordings are checked every minute, so they can take a little more for a moment.
+# too much space. Those with events go last, but are cut down to half of max_gb when it is passed.
+# Recordings are checked every minute, so they can take a little more for a moment.
 [recordings]
 dir = "~/Movies/beacon"  # a folder for each camera is made here
 keep_days = 7            # for cameras without their own
+keep_event_days = 30     # optional: the same, for video with an event, like someone who came by
 max_gb = 200             # optional: for all cameras together
 free_percent = 20        # past a max_gb, deletes until this much of it is free: here, down to 160 GB
 
-# Finds out what moves, and keeps it next to the recordings, so it needs them. Without this section
+# Finds out what moves, and keeps each visit as an event next to the recordings, so it needs them. Without this section
 # Beacon only knows that something does. Needs the detector: `just detector` builds it.
 #
 # The model and its labels are https:// links, which are downloaded once, or files. This one is small,

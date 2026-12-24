@@ -4,6 +4,7 @@ namespace beacon.services
 pub shareable service Pictures {
     /// Fails when the camera isn't sending any.
     fn latest(id: str) -> Vec<u8> fails { std.NotFound }
+    fn has(id: str) -> bool
     fn put(id: str, move picture: Vec<u8>)
     /// Forgets the camera's picture, so an old one is never shown as if it were live.
     fn remove(id: str)
@@ -17,6 +18,7 @@ pub layer Pictures.InMemory: Pictures {
         let picture: Option<Vec<u8>> = std.sync.Shared.with_mutex(pictures, { mut p => p.lookup(id) })
         picture ?? fail std.NotFound {}
     }
+    fn has(id: str) -> bool { std.sync.Shared.with_mutex(pictures, { mut p => p.contains(id) }) }
     fn put(id: str, move picture: Vec<u8>) {
         std.sync.Shared.with_mutex(pictures, { mut p => p.insert(id.clone(), move picture) })
     }

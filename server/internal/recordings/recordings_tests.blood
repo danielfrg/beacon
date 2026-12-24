@@ -11,7 +11,7 @@ const TUESDAY: str = "2026-01-06T10-00-00.mp4"
 const WEDNESDAY: str = "2026-01-07T10-00-00.mp4"
 
 fn limits(keep_days: u64, max_bytes: Option<u64>, free_percent: u64) -> Settings {
-    Settings { dir: "/rec", keep_days, max_bytes, free_percent, cameras: [] }
+    Settings { dir: "/rec", keep_days, keep_event_days: keep_days, max_bytes, free_percent, cameras: [] }
 }
 
 /// Which files go, of three with 10 bytes each.
@@ -46,7 +46,7 @@ fn going_with(keep_days: Option<u64>, max_bytes: Option<u64>, total: Option<u64>
         all.push(recording(file, 10))
         all.push(Recording { camera: "garden", ..recording(file, 10) })
     }
-    let own = CameraLimits { camera: "garden", keep_days, max_bytes }
+    let own = CameraLimits { camera: "garden", keep_days, keep_event_days: keep_days, max_bytes }
     let settings = Settings { cameras: [own], ..limits(2, total, 0) }
     too_many(settings, move all, now).map({ r => "${r.camera} ${r.file}" })
 }
@@ -110,7 +110,7 @@ test "motion is kept for each day, as long as the recordings" {
         // Without a recording there is nothing to look at.
         assert motion(settings, "porch")? == []
         std.sys.write_text("/rec/porch/$MONDAY", "video")?
-        assert motion(settings, "porch")? == [a, b, tuesday]
+        assert motion(settings, "porch")? == [a, b]
 
         clean(settings)?
         assert std.sys.Fs.exists("/rec/porch/2026-01-05.motion")?
@@ -138,16 +138,8 @@ test "how much moved is kept for each day, as long as the recordings" {
             assert (try activity(settings, "porch", bad)).is_err()
         }
 
-        let area = beacon.motion.Area { left: 1, top: 2, right: 30, bottom: 40 }
-        let light = beacon.detection.Sighting { time: monday, label: "traffic light", score: 87, area }
-        add_sighting(settings, "porch", light)?
-        assert std.sys.Fs.read_text("/rec/porch/2026-01-05.seen")? == "$monday 87 1 2 30 40 traffic light\n"
-        let cat = beacon.detection.Sighting { time: monday + 10_000, label: "cat", score: 60, area }
-        add_line(settings, "porch", monday, SEEN, "$monday 87 1")?
-        add_sighting(settings, "porch", cat)?
-        assert sightings(settings, "porch", "2026-01-05")? == [light, cat]
-        assert sightings(settings, "porch", "2026-01-06")? == []
-        assert (try sightings(settings, "porch", "../2026-01")).is_err()
+        // From before there were events.
+        std.sys.write_text("/rec/porch/2026-01-05.seen", "$monday 87 1 2 30 40 cat\n")?
 
         std.sys.write_text("/rec/porch/$TUESDAY", "video")?
         clean(settings)?

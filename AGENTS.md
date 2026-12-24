@@ -5,7 +5,8 @@ Beacon is a NVR server and app written in Blood.
 It is at the very beginning: the server reads pictures from the cameras in `beacon.toml`
 (see `beacon.example.toml`) with `ffmpeg`, about one a second, and
 passes their live video on while somebody watches. With `[recordings]` in that file it also records
-them, a file for each minute, which the history page plays back, and keeps when something moved. See [PLAN.md](PLAN.md) for what comes next.
+them, a file for each minute, which the history page plays back, and keeps when something moved. With
+`[detector]` it keeps each visit of a person or animal as an event. See [PLAN.md](PLAN.md) for what comes next.
 
 Designed to replace Frigate which souce can be found in `~/code/frigate`.
 
@@ -28,7 +29,14 @@ There are two sets of routes over the same services:
   names a Svelte component in `web/src/pages/` and gives it props.
 - `routes/api.blood`: the JSON API, for iOS and other clients. The web client only takes
   the cameras' pictures, live video and recordings from it.
-- `routes/live.blood`: the one API route that streams, because `http.Api` can't.
+- `routes/streams.blood`: the API routes that stream, live video and downloads, because `http.Api` can't.
+
+Nothing is in a database: recordings, and next to them when something moved and the events, are files in
+a folder for each camera, see `internal/recordings/`. An event is saved again as it goes on, and its last
+line counts. What can be turned off in the web client is in `services/switches.blood`, only in memory.
+
+What Beacon has to say goes to `services/logs.blood`, which prints it and keeps it for the settings page.
+Never put a camera's address in it, or anything else that can have a password.
 
 ## Detector
 

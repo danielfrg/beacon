@@ -1,0 +1,147 @@
+namespace beacon.events
+
+/// In how many pictures something has to be. The model is wrong now and then, but seldom that often.
+const MIN_PICTURES: u64 = 3
+/// How long something can be out of sight, in milliseconds, and still be the same visit. The model only
+/// looks at what moves, so someone who sits still is out of sight too.
+const MAX_ABSENCE: i64 = 60_000
+/// The same, as long as it wasn't in enough pictures.
+const MAX_GLIMPSE: i64 = 5000
+/// How often an event that goes on is saved, so that it can be seen, and a crash loses little of it.
+const SAVE_EVERY: i64 = 60_000
+/// How far something can get in a second, in percent of the picture.
+const SPEED: i64 = 20
+/// The most that is followed at once in front of a camera, so memory can't grow past it.
+const MAX_FOLLOWED: u64 = 10
+
+/// Follows what the model sees in front of one camera from picture to picture.
+pub struct Follower { camera: str, followed: Vec<Followed>, started: u64 }
+
+struct Followed {
+    event: Event,
+    pictures: u64,
+    /// Where it was last.
+    area: beacon.motion.Area,
+    /// The picture the model was most sure about, until it is saved.
+    picture: Option<Vec<u8>>,
+    /// The `end` that was saved. 0 before the first time.
+    saved: i64,
+}
+
+/// An event to save, over the one with the same id, and its picture if there is a better one.
+pub struct Update { event: Event, picture: Option<Vec<u8>> }
+
+pub fn Follower.new(camera: str) -> Follower { Follower { camera: camera.clone(), followed: [], started: 0 } }
+
+/// Takes what the model saw in `picture`, from the time `now`.
+pub fn Follower.add(mut f: Follower, seen: [Seen], picture: [u8], now: i64) {
+    for s in seen {
+        match f.closest(s, now) {
+            .Some(i) => {
+                // Models often see one thing twice.
+                if f.followed[i].event.end == now { continue }
+                f.followed[i].pictures += 1
+                f.followed[i].event.end = now
+                f.followed[i].area = s.area
+                if s.score > f.followed[i].event.score {
+                    f.followed[i].event.score = s.score
+                    f.followed[i].event.area = s.area
+                    f.followed[i].picture = .Some(std.slice.to_vec(picture))
+                }
+            },
+            .None => {
+                if f.followed.len() >= MAX_FOLLOWED { continue }
+                f.started += 1
+                let event = Event {
+                    id: "$now-${f.started}", camera: f.camera.clone(), label: s.label.clone(),
+                    start: now, end: now, score: s.score, area: s.area,
+                }
+                f.followed.push(Followed {
+                    event, pictures: 1, area: s.area, picture: .Some(std.slice.to_vec(picture)), saved: 0,
+                })
+            },
+        }
+    }
+}
+
+/// Which of those followed `s` is. `.None` when it is new. What was only in a few pictures comes last:
+/// when the model is wrong once, that can't take over from who is really there.
+fn Follower.closest(f: Follower, s: Seen, now: i64) -> Option<u64> {
+    let real = f.closest_of(s, now, true)
+    if real is .Some(_) { real } else { f.closest_of(s, now, false) }
+}
+
+fn Follower.closest_of(f: Follower, s: Seen, now: i64, is_real: bool) -> Option<u64> {
+    let closest: Option<u64> = .None
+    let least = 0i64
+    for i in 0..f.followed.len() {
+        let other = f.followed[i]
+        if other.event.label != s.label || (other.pictures >= MIN_PICTURES) != is_real { continue }
+        let distance = distance_between(other.area, s.area)
+        let size = std.num.max(size_of(other.area), size_of(s.area))
+        // In the same picture it is only the same when it is in the same place, or a part of it.
+        let is_in_reach = if other.event.end == now {
+            distance <= size / 4 || is_mostly_inside(s.area, other.area)
+        } else {
+            distance <= size + SPEED * (now - other.event.end) / 1000
+        }
+        if !is_in_reach { continue }
+        if closest is .None || distance < least {
+            closest = .Some(i)
+            least = distance
+        }
+    }
+    closest
+}
+
+/// What has to be saved at `now`. Forgets what is gone.
+pub fn Follower.take(mut f: Follower, now: i64) -> Vec<Update> {
+    let updates: Vec<Update> = []
+    let at = 0u64
+    while at < f.followed.len() {
+        let is_real = f.followed[at].pictures >= MIN_PICTURES
+        let absence = now - f.followed[at].event.end
+        let is_gone = absence > if is_real { MAX_ABSENCE } else { MAX_GLIMPSE }
+        let is_due = f.followed[at].saved == 0 || f.followed[at].event.end - f.followed[at].saved >= SAVE_EVERY
+        if is_real && (is_due || is_gone) && f.followed[at].has_news() { updates.push(f.save(at)) }
+        if is_gone { let _ = f.followed.try_remove(at) } else { at += 1 }
+    }
+    updates
+}
+
+/// Forgets everything, and returns what has to be saved.
+pub fn Follower.finish(mut f: Follower) -> Vec<Update> {
+    let updates: Vec<Update> = []
+    for at in 0..f.followed.len() {
+        if f.followed[at].pictures >= MIN_PICTURES && f.followed[at].has_news() { updates.push(f.save(at)) }
+    }
+    f.followed.clear()
+    updates
+}
+
+fn Followed.has_news(f: Followed) -> bool { f.event.end != f.saved || f.picture is .Some(_) }
+
+fn Follower.save(mut f: Follower, at: u64) -> Update {
+    f.followed[at].saved = f.followed[at].event.end
+    Update { event: f.followed[at].event.clone(), picture: f.followed[at].picture.take() }
+}
+
+/// How far the middles are apart, in percent of the picture.
+fn distance_between(a: beacon.motion.Area, b: beacon.motion.Area) -> i64 {
+    let across = (a.left + a.right).to_i64() - (b.left + b.right).to_i64()
+    let down = (a.top + a.bottom).to_i64() - (b.top + b.bottom).to_i64()
+    std.num.max(std.num.max(across, 0 - across), std.num.max(down, 0 - down)) / 2
+}
+
+/// Whether most of `a` is in `b`, or the other way around.
+fn is_mostly_inside(a: beacon.motion.Area, b: beacon.motion.Area) -> bool {
+    let across = std.num.min(a.right, b.right).to_i64() - std.num.max(a.left, b.left).to_i64()
+    let down = std.num.min(a.bottom, b.bottom).to_i64() - std.num.max(a.top, b.top).to_i64()
+    if across <= 0 || down <= 0 { return false }
+    let smaller = std.num.min((a.right - a.left) * (a.bottom - a.top), (b.right - b.left) * (b.bottom - b.top))
+    across * down * 10 >= smaller.to_i64() * 7
+}
+
+fn size_of(a: beacon.motion.Area) -> i64 {
+    std.num.max(a.right.to_i64() - a.left.to_i64(), a.bottom.to_i64() - a.top.to_i64())
+}

@@ -1,6 +1,7 @@
 namespace beacon.settings
 
 const DEFAULT_KEEP_DAYS: u64 = 7
+const DEFAULT_KEEP_EVENT_DAYS: u64 = 30
 const DEFAULT_FREE_PERCENT: u64 = 20
 
 /// Reads the `[recordings]` of a configuration file, and what its cameras have different. Without
@@ -14,12 +15,14 @@ fn parse_recordings(doc: toml.Value) -> Option<beacon.recordings.Settings>
         let id = camera.get_str("id") ?? ""
         let own = camera.get_table("recordings") ?? fail Invalid { message: "the recordings of $id need to be { ... }" }
         cameras.push(beacon.recordings.CameraLimits {
-            camera: id.clone(), keep_days: parse_keep_days(own)?, max_bytes: parse_max_bytes(own)?,
+            camera: id.clone(), keep_days: parse_days(own, "keep_days")?,
+            keep_event_days: parse_days(own, "keep_event_days")?, max_bytes: parse_max_bytes(own)?,
         })
     }
     .Some(beacon.recordings.Settings {
         dir: expand_home(table.get_str("dir") ?? "")?,
-        keep_days: parse_keep_days(table)? ?? DEFAULT_KEEP_DAYS,
+        keep_days: parse_days(table, "keep_days")? ?? DEFAULT_KEEP_DAYS,
+        keep_event_days: parse_days(table, "keep_event_days")? ?? DEFAULT_KEEP_EVENT_DAYS,
         max_bytes: parse_max_bytes(table)?,
         // Some always has to stay, or the recording being made would go too.
         free_percent: parse_whole(table, "free_percent", 0, 90)? ?? DEFAULT_FREE_PERCENT,
@@ -27,8 +30,8 @@ fn parse_recordings(doc: toml.Value) -> Option<beacon.recordings.Settings>
     })
 }
 
-fn parse_keep_days(table: toml.Value) -> Option<u64> fails { Invalid } {
-    parse_whole(table, "keep_days", 1, 36_500)?
+fn parse_days(table: toml.Value, name: str) -> Option<u64> fails { Invalid } {
+    parse_whole(table, name, 1, 36_500)?
 }
 
 fn parse_max_bytes(table: toml.Value) -> Option<u64> fails { Invalid } {

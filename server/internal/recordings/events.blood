@@ -1,0 +1,148 @@
+namespace beacon.recordings
+
+/// Events are kept next to the recordings, in a file for the day they start on, in UTC, with a line for
+/// each time one is saved: `<id> <end> <score> <left> <top> <right> <bottom> <label>`. The last line of
+/// an event counts. Their pictures are in a folder: `front_door/events/<id>.jpg`.
+const EVENTS: str = ".events"
+const PICTURES: str = "events"
+
+/// How much video from before and after an event belongs to it, in milliseconds.
+pub const AROUND: i64 = 5000
+/// No recording is longer: there is a new one every minute.
+const MAX_LENGTH: i64 = 61_000
+
+pub fn save_event(settings: Settings, e: beacon.events.Event) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let area = "${e.area.left} ${e.area.top} ${e.area.right} ${e.area.bottom}"
+    add_line(settings, e.camera, e.start, EVENTS, "${e.id} ${e.end} ${e.score} $area ${e.label}")?
+}
+
+/// Keeps a JPEG as the event's picture, instead of the one it had.
+pub fn save_event_picture(settings: Settings, e: beacon.events.Event, jpeg: [u8])
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = "${settings.camera_dir(e.camera)}/$PICTURES"
+    std.sys.Fs.make_dir_all(dir)?
+    std.sys.Fs.write_atomic("$dir/${e.id}.jpg", jpeg)?
+}
+
+/// Where the picture of an event is. `.None` when that can't be an event.
+pub fn event_picture(settings: Settings, camera: str, id: str) -> Option<str> {
+    if beacon.events.start_of(id) is .None { return .None }
+    .Some("${settings.camera_dir(camera)}/$PICTURES/$id.jpg")
+}
+
+/// The events that started on a day in UTC, like `2026-01-31`, oldest first. Fails when that isn't a day.
+pub fn events(settings: Settings, camera: str, day: str) -> Vec<beacon.events.Event>
+    needs { std.sys.Fs } fails { std.NotFound } {
+    if !is_day(day) { fail std.NotFound {} }
+    let found: Vec<beacon.events.Event> = []
+    let places: Map<str, u64> = Map.new()
+    let text = std.sys.Fs.read_text("${settings.camera_dir(camera)}/$day$EVENTS") ?? return found
+    for line in std.text.lines(text) {
+        // A crash can leave half a line.
+        let event = parse_event(camera, line) ?? continue
+        if places.lookup(event.id) is .Some(i) {
+            found[i] = event
+        } else {
+            places.insert(event.id.clone(), found.len())
+            found.push(event)
+        }
+    }
+    found.sort_by({ a, b => a.start.cmp(b.start) })
+    found
+}
+
+/// Finds out which of the camera's events there is video of.
+pub fn find_video(settings: Settings, camera: str, mut events: Vec<beacon.events.Event>)
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    let starts = starts_of(std.sys.Fs.list(settings.camera_dir(camera))?.map({ e => e.name.clone() }))
+    for e in mut events { e.has_video = is_recorded(starts, e.start, e.end + 1) }
+}
+
+/// The days with events, oldest first.
+pub fn event_days(settings: Settings, camera: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let days: Vec<str> = []
+    for entry in std.sys.Fs.list(settings.camera_dir(camera))? {
+        if is_of_day(entry.name, EVENTS) { days.push(entry.name[0..10].clone()) }
+    }
+    days.sort()
+    days
+}
+
+/// Deletes the events that are too old, with their pictures.
+fn clean_events(settings: Settings, camera: str, now: std.time.Timestamp) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let oldest = oldest_kept(settings, camera, now, true)[0..10].clone()
+    let dir = settings.camera_dir(camera)
+    let is_any_old = false
+    for day in event_days(settings, camera)? {
+        if day < oldest {
+            is_any_old = true
+            std.sys.Fs.remove("$dir/$day$EVENTS")?
+        }
+    }
+    if !is_any_old || !(std.sys.Fs.exists("$dir/$PICTURES") ?? false) { return }
+    for entry in std.sys.Fs.list("$dir/$PICTURES")? {
+        if !entry.name.ends_with(".jpg") { continue }
+        let start = beacon.events.start_of(entry.name[0..entry.name.len() - 4].clone()) ?? continue
+        if day_of(start) < oldest { std.sys.Fs.remove("$dir/$PICTURES/${entry.name}")? }
+    }
+}
+
+/// Marks the recordings that have an event. All are of `camera`.
+fn mark_events(settings: Settings, camera: str, mut recordings: Vec<Recording>)
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    let spans: Vec<(i64, i64)> = []
+    for day in event_days(settings, camera)? {
+        for e in events(settings, camera, day) ?? [] { spans.push((e.start - AROUND, e.end + AROUND)) }
+    }
+    recordings.sort_by({ a, b => a.file.cmp(b.file) })
+    let starts = starts_of(recordings.map({ r => r.file.clone() }))
+    if starts.len() != recordings.len() { return }
+    for (from, to) in spans {
+        let i = first_after(starts, from - MAX_LENGTH)
+        while i < starts.len() && starts[i] < to {
+            if recordings[i].changed.ns / 1_000_000 > from { recordings[i].has_event = true }
+            i += 1
+        }
+    }
+}
+
+/// When the recordings with these names start, in milliseconds since 1970, in order.
+fn starts_of(names: Vec<str>) -> Vec<i64> {
+    let starts: Vec<i64> = []
+    for name in names {
+        if is_recording(name) { starts.push((start_of(name) ?? continue).ns / 1_000_000) }
+    }
+    starts.sort()
+    starts
+}
+
+/// Whether one of the recordings that start at `starts` has a moment between `from` and `to`.
+fn is_recorded(starts: Vec<i64>, from: i64, to: i64) -> bool {
+    let i = first_after(starts, from - MAX_LENGTH)
+    i < starts.len() && starts[i] < to
+}
+
+/// The place of the first of `starts`, which are in order, that is later than `time`.
+fn first_after(starts: Vec<i64>, time: i64) -> u64 {
+    let (low, high) = (0u64, starts.len())
+    while low < high {
+        let middle = (low + high) / 2
+        if starts[middle] <= time { low = middle + 1 } else { high = middle }
+    }
+    low
+}
+
+fn parse_event(camera: str, line: str) -> Option<beacon.events.Event> {
+    let parts = line.split(" ")
+    if parts.len() < 8 { return .None }
+    let start = beacon.events.start_of(parts[0]) ?? return .None
+    let numbers: Vec<u64> = []
+    for i in 1..7 { numbers.push(std.num.parse_u64(parts[i]) ?? return .None) }
+    // Labels can have spaces.
+    let label = parts[7].clone()
+    for i in 8..parts.len() { label = "$label ${parts[i]}" }
+    let area = beacon.motion.Area { left: numbers[2], top: numbers[3], right: numbers[4], bottom: numbers[5] }
+    .Some(beacon.events.Event {
+        id: parts[0].clone(), camera: camera.clone(), label, start, end: numbers[0].to_i64(), score: numbers[1], area,
+    })
+}

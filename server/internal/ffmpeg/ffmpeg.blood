@@ -10,9 +10,8 @@ const SILENCE: u64 = 15_000_000_000
 /// No picture or frame is this large, so memory can't grow past it.
 const MAX_WAITING: u64 = 16_777_216
 
-/// Reads the video at `url` and gives `on_output` what ffmpeg wrote so far. It takes what it can use
-/// out of those bytes, and returns false to stop. Also stops when the video does or the task is
-/// cancelled. `ffmpeg` never outlives this.
+/// Reads the video of the camera at `url` and gives `on_output` what ffmpeg wrote so far, see `read`. A
+/// camera's video never ends, so that is a failure too.
 fn run(url: str, input_args: [str], output_args: [str], on_output: |mut std.bytes.Bytes| -> bool)
     needs { std.sys.Process } fails { Stopped } {
     // `env` sets the time zone, for the names of recordings, and becomes ffmpeg.
@@ -31,7 +30,19 @@ fn run(url: str, input_args: [str], output_args: [str], on_output: |mut std.byte
     for arg in ["-i", url.clone()] { cmd.args.push(arg.clone()) }
     for arg in output_args { cmd.args.push(arg.clone()) }
     cmd.args.push("pipe:1")
+    // ffmpeg repeats the address in its errors, and the address has the camera's password.
+    if read(cmd, url, on_output)? is .Ended { fail Stopped { reason: "the video ended" } }
+}
 
+/// Why reading from ffmpeg is over.
+@derive(Copy)
+enum Over { Ended, NotWanted }
+
+/// Runs ffmpeg and gives `on_output` what it wrote so far. It takes what it can use out of those bytes,
+/// and returns false to stop. Fails when ffmpeg does, without `secret` in the reason. Also stops when
+/// the task is cancelled. ffmpeg never outlives this.
+fn read(cmd: std.sys.Command, secret: str, on_output: |mut std.bytes.Bytes| -> bool) -> Over
+    needs { std.sys.Process } fails { Stopped } {
     let options = std.sys.SpawnOptions { stdin: .Null, ..std.sys.SpawnOptions.piped() }
     let ffmpeg = std.sys.spawn_io(cmd, options) catch {
         e => fail Stopped { reason: "ffmpeg didn't start: ${e.kind}" }
@@ -39,23 +50,30 @@ fn run(url: str, input_args: [str], output_args: [str], on_output: |mut std.byte
     let output = std.bytes.Bytes.new()
     let errors = std.bytes.Bytes.new()
 
-    let reason: Option<str> = loop {
+    let result: Result<Over, str> = loop {
         let read = try ffmpeg.read_stdout_within(mut output, SILENCE)
         // Read what ffmpeg complains about, or it would stop once that pipe is full.
         if errors.len() > 4096 { errors.clear() }
         let _ = ffmpeg.read_stderr_within(mut errors, 0) ?? 0
         match read {
-            .Ok(0) => break .Some("the video ended"),
+            .Ok(0) => {
+                // It can complain and still do its work.
+                let exit = ffmpeg.wait_within(1_000_000_000) ?? .None
+                break if exit is .Some(.Code { code: 0 }) { .Ok(.Ended) } else { .Err("the video ended") }
+            },
             .Ok(_) => {},
-            .Err(e) => break .Some("no video: ${e.kind}"),
+            .Err(e) => break .Err("no video: ${e.kind}"),
         }
-        if !on_output(mut output) { break .None }
-        if output.len() > MAX_WAITING { break .Some("a frame was too large") }
+        if !on_output(mut output) { break .Ok(.NotWanted) }
+        if output.len() > MAX_WAITING { break .Err("a frame was too large") }
     }
     std.sys.IoChild.abort(move ffmpeg)
 
-    let .Some(why) = reason else { return }
-    // ffmpeg repeats the address in its errors, and the address has the camera's password.
-    let said = (errors.to_str() ?? "").replace(url, "the camera")
-    fail Stopped { reason: if said.is_empty() { why } else { "$why (${said.trim()})" } }
+    match result {
+        .Ok(over) => over,
+        .Err(why) => {
+            let said = (errors.to_str() ?? "").replace(secret, "the camera")
+            fail Stopped { reason: if said.is_empty() { why.clone() } else { "$why (${said.trim()})" } }
+        },
+    }
 }

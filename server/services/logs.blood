@@ -1,0 +1,41 @@
+namespace beacon.services
+
+/// How many lines are kept, and how many bytes of each, so memory can't grow past it.
+const MAX_LINES: u64 = 500
+const MAX_LINE: u64 = 500
+
+/// Something Beacon said. `time` is milliseconds since 1970.
+@derive(std.Json, Eq, Show)
+pub struct LogLine { time: i64, text: str }
+
+/// What Beacon has to say about itself, like that a camera is gone.
+pub shareable service Logs {
+    /// Also prints it.
+    fn add(text: str)
+    /// The last ones, oldest first.
+    fn list() -> Vec<LogLine>
+}
+
+pub layer Logs.InMemory: Logs needs { std.sys.Stdio, std.sys.Clock } {
+    let lines: std.sync.Shared<std.sync.Mutex<Vec<LogLine>>> = std.sync.Shared.new_mutex<Vec<LogLine>>([])
+
+    fn add(text: str) {
+        std.sys.Stdio.eprintln(text)
+        let line = LogLine { time: wall_ms(), text: shorten(text) }
+        std.sync.Shared.with_mutex(lines, { mut l =>
+            if l.len() >= MAX_LINES { l.drop_front(l.len() + 1 - MAX_LINES) }
+            l.push(line)
+        })
+    }
+    fn list() -> Vec<LogLine> { std.sync.Shared.with_mutex(lines, { mut l => l.clone() }) }
+}
+
+fn shorten(text: str) -> str {
+    if text.len() <= MAX_LINE { return text.clone() }
+    let short = ""
+    for c in text.chars() {
+        if short.len() >= MAX_LINE { break }
+        short.push_char(c)
+    }
+    "$short…"
+}

@@ -1,8 +1,8 @@
 namespace beacon.ffmpeg
 
 /// Gives `on_picture` a JPEG for every keyframe of the video at `url`, about one a second for most
-/// cameras.
-pub fn pictures(url: str, on_picture: |move Vec<u8>| -> ()) needs { std.sys.Process } fails { Stopped } {
+/// cameras, until it returns false.
+pub fn pictures(url: str, on_picture: |move Vec<u8>| -> bool) needs { std.sys.Process } fails { Stopped } {
     // Decoding only keyframes takes a fraction of the work.
     let input_args = ["-skip_frame", "nokey"]
     let output_args = [
@@ -11,9 +11,33 @@ pub fn pictures(url: str, on_picture: |move Vec<u8>| -> ()) needs { std.sys.Proc
         "-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe",
     ]
     run(url, input_args, output_args, { mut output =>
-        while next_picture(mut output) is .Some(picture) { on_picture(move picture) }
-        true
+        let more = true
+        while more && next_picture(mut output) is .Some(picture) { more = on_picture(move picture) }
+        more
     })?
+}
+
+/// A picture of `side` by `side`, with red, green and blue for each pixel, as a JPEG.
+pub fn jpeg(picture: [u8], side: u64) -> Vec<u8> needs { std.sys.Process } fails { Stopped } {
+    let cmd = std.sys.command("ffmpeg")
+    cmd.args = [
+        "-v", "error", "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "${side}x$side", "-i", "pipe:0",
+        "-threads", "1", "-filter_threads", "1", "-vf", "scale=out_range=full", "-frames:v", "1",
+        "-c:v", "mjpeg", "-q:v", "3", "-f", "image2pipe", "pipe:1",
+    ]
+    let ffmpeg = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped()) catch {
+        e => fail Stopped { reason: "ffmpeg didn't start: ${e.kind}" }
+    }
+    let output = std.bytes.Bytes.new()
+    let written = try ffmpeg.write_all(picture)
+    let found: Option<Vec<u8>> = loop {
+        if written.is_err() || output.len() > MAX_WAITING { break .None }
+        if next_picture(mut output) is .Some(jpeg) { break .Some(jpeg) }
+        if (try ffmpeg.read_stdout_within(mut output, SILENCE)) is .Ok(n) && n > 0 { continue }
+        break .None
+    }
+    std.sys.IoChild.abort(move ffmpeg)
+    found ?? fail Stopped { reason: "ffmpeg didn't make a picture" }
 }
 
 /// Takes the first whole JPEG out of `bytes`, if there is one.

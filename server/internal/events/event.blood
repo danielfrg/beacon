@@ -1,0 +1,35 @@
+/// What the detector sees, as events: one for each visit of a person or an animal, from when it shows
+/// up until it is gone.
+namespace beacon.events
+
+/// A visit. Times are milliseconds since 1970. While it goes on, `end` is when it was last saved.
+@derive(std.Json, Eq, Show)
+pub struct Event {
+    /// Unlike any other of the camera. It starts with `start`.
+    id: str,
+    camera: str,
+    /// What it was, as the model calls it.
+    label: str,
+    start: i64,
+    end: i64,
+    /// How sure the model was at best, in percent, and where it was then.
+    score: u64,
+    area: beacon.motion.Area,
+    /// Whether there is a recording of it. Only known for events from `beacon.services.Recordings`.
+    has_video: bool = false,
+}
+
+/// Something the model saw in one picture.
+pub struct Seen { label: str, score: u64, area: beacon.motion.Area }
+
+/// When the event `id` started. `.None` when that isn't how ids look.
+pub fn start_of(id: str) -> Option<i64> {
+    let parts = id.split("-")
+    if parts.len() != 2 { return .None }
+    for part in parts {
+        if part.is_empty() || part.len() > 15 { return .None }
+        for c in part.chars() { if c < '0' || c > '9' { return .None } }
+    }
+    let start: Option<u64> = try { std.num.parse_u64(parts[0])? }
+    if start is .Some(s) { .Some(s.to_i64()) } else { .None }
+}

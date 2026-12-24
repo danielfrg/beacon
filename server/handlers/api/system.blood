@@ -1,0 +1,42 @@
+namespace beacon.handlers.api.system
+
+/// How Beacon is doing. Times are milliseconds since 1970.
+@derive(std.Json)
+pub struct Status {
+    now: i64,
+    started: i64,
+    cameras: Vec<CameraStatus>,
+    detector: beacon.services.DetectorStatus,
+    /// Beacon and the programs it runs. What they used of the processor since they started: ask twice
+    /// to know what they use now.
+    processes: Vec<beacon.system.Process>,
+    /// The whole computer. Not known on every system.
+    machine: Option<beacon.system.Machine>,
+    /// `.None` when nothing is recorded, and for a moment after the start.
+    storage: Option<beacon.services.Storage>,
+}
+
+@derive(std.Json)
+struct CameraStatus {
+    id: str,
+    /// Whether it sends pictures.
+    is_connected: bool,
+}
+
+pub fn status() -> Status
+    needs {
+        beacon.services.Cameras, beacon.services.Pictures, beacon.services.Status,
+        std.sys.Fs, std.sys.Clock, std.sys.Process,
+    } {
+    Status {
+        now: std.sys.Clock.wall().ns / 1_000_000,
+        started: beacon.services.Status.started(),
+        cameras: beacon.services.Cameras.list().map({ c =>
+            CameraStatus { id: c.id.clone(), is_connected: beacon.services.Pictures.has(c.id) }
+        }),
+        detector: beacon.services.Status.detector(),
+        processes: beacon.system.processes(),
+        machine: beacon.system.machine(),
+        storage: beacon.services.Status.storage(),
+    }
+}

@@ -9,6 +9,18 @@ pub struct Camera {
     name: str,
 }
 
+/// What Beacon does with a camera. Can be changed while it runs, until it starts again.
+@derive(std.Json, Copy, Eq, Show)
+pub struct Switches {
+    /// Off, Beacon doesn't connect to it at all.
+    on: bool,
+    record: bool,
+    /// Whether its sound is passed on and recorded.
+    sound: bool,
+    /// Whether motion, and what moves, is looked for.
+    detect: bool,
+}
+
 /// A camera and where its video comes from. The address has the camera's password, so it is kept
 /// apart from what clients see.
 pub struct Source {

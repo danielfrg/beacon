@@ -23,30 +23,6 @@ test "what is found is placed in the whole frame" {
     assert crop.area_of(found) == beacon.motion.Area { left: 75, top: 33, right: 100, bottom: 67 }
 }
 
-const HERE: beacon.motion.Area = beacon.motion.Area { left: 1, top: 2, right: 3, bottom: 4 }
-const THERE: beacon.motion.Area = beacon.motion.Area { left: 5, top: 6, right: 7, bottom: 8 }
-
-test "what is in enough pictures was seen, where the model was most sure" {
-    let s = Sightings.new()
-    assert s.take_over(20_000).is_empty()
-    s.add("person", 60, HERE, 20_000)
-    s.add("person", 80, THERE, 20_200)
-    s.add("cat", 90, HERE, 20_200)
-    s.add("person", 70, HERE, 20_400)
-    assert s.take_over(29_999).is_empty()
-    assert s.take_over(30_000) == [Sighting { time: 20_000, label: "person", score: 80, area: THERE }]
-    assert s.take_over(40_000).is_empty()
-}
-
-test "two in the same picture are still one picture" {
-    let s = Sightings.new()
-    for now in [20_000i64, 20_200] {
-        s.add("person", 60, HERE, now)
-        s.add("person", 60, THERE, now)
-    }
-    assert s.take_over(30_000).is_empty()
-}
-
 test "every link has a file of its own" {
     let name = file_name("https://example.com/v1/my%20model.tflite?download=true")
     assert name.ends_with("-my_20model.tflite")

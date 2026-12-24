@@ -6,7 +6,7 @@ const MOTION: str = ".motion"
 /// How much moved is in a file of its own, because it is far longer, with a line for each ten
 /// seconds in which something did: `<time> <amount>`.
 const ACTIVITY: str = ".activity"
-/// And what it was, if there is a detector: `<time> <score> <left> <top> <right> <bottom> <label>`.
+/// Older versions kept what was seen in files of its own. Now it is in events.
 const SEEN: str = ".seen"
 
 /// Remembers that something moved in front of the camera.
@@ -21,18 +21,10 @@ pub fn add_activity(settings: Settings, camera: str, activity: beacon.motion.Act
     add_line(settings, camera, activity.time, ACTIVITY, "${activity.time} ${activity.amount}")?
 }
 
-/// Remembers what was seen in front of the camera.
-pub fn add_sighting(settings: Settings, camera: str, s: beacon.detection.Sighting)
-    needs { std.sys.Fs } fails { std.sys.IoError } {
-    let area = "${s.area.left} ${s.area.top} ${s.area.right} ${s.area.bottom}"
-    add_line(settings, camera, s.time, SEEN, "${s.time} ${s.score} $area ${s.label}")?
-}
-
 /// Adds to the file of the day `time` is in.
 fn add_line(settings: Settings, camera: str, time: i64, ending: str, line: str)
     needs { std.sys.Fs } fails { std.sys.IoError } {
-    let day = file_name(std.time.Timestamp { ns: time * 1_000_000 })[0..10].clone()
-    let file = std.sys.Fs.open("${settings.camera_dir(camera)}/$day$ending", .Append)?
+    let file = std.sys.Fs.open("${settings.camera_dir(camera)}/${day_of(time)}$ending", .Append)?
     defer std.sys.Fs.close_quiet(move file)
     std.sys.Fs.write_all(file, std.bytes.of_str("$line\n"))?
 }
@@ -51,26 +43,12 @@ pub fn activity(settings: Settings, camera: str, day: str) -> Vec<beacon.motion.
     found
 }
 
-/// What was seen on a day in UTC, like `2026-01-31`, oldest first. Fails when that isn't a day.
-pub fn sightings(settings: Settings, camera: str, day: str) -> Vec<beacon.detection.Sighting>
-    needs { std.sys.Fs } fails { std.NotFound } {
-    if !is_day(day) { fail std.NotFound {} }
-    let found: Vec<beacon.detection.Sighting> = []
-    let text = std.sys.Fs.read_text("${settings.camera_dir(camera)}/$day$SEEN") ?? return found
-    for line in std.text.lines(text) {
-        // A crash can leave half a line.
-        found.push(parse_sighting(line) ?? continue)
-    }
-    found
-}
-
-/// When something moved, oldest first, as far back as there are recordings.
+/// When something moved, oldest first, where there are recordings of it.
 pub fn motion(settings: Settings, camera: str) -> Vec<beacon.motion.Motion>
     needs { std.sys.Fs } fails { std.sys.IoError } {
     let found: Vec<beacon.motion.Motion> = []
     let names = std.sys.Fs.list(settings.camera_dir(camera))?.map({ e => e.name.clone() })
-    let .Some(first) = first_recording(names) else { return found }
-    let since = (start_of(first) ?? return found).ns / 1_000_000
+    let starts = starts_of(names)
     names.sort()
     for name in names {
         if !is_of_day(name, MOTION) { continue }
@@ -79,7 +57,7 @@ pub fn motion(settings: Settings, camera: str) -> Vec<beacon.motion.Motion>
         for line in std.text.lines(text) {
             // A crash can leave half a line.
             let motion = parse_motion(line) ?? continue
-            if motion.end >= since { found.push(motion) }
+            if is_recorded(starts, motion.start, motion.end + 1) { found.push(motion) }
         }
     }
     found
@@ -110,24 +88,15 @@ fn is_of_day(name: str, ending: str) -> bool {
     name.len() == 10 + ending.len() && name.ends_with(ending) && is_day(name[0..10].clone())
 }
 
+/// The day in UTC of a time in milliseconds since 1970, like `2026-01-31`.
+fn day_of(time: i64) -> str { file_name(std.time.Timestamp { ns: time * 1_000_000 })[0..10].clone() }
+
 fn is_day(text: str) -> bool { text.len() == 10 && is_recording("${text}T00-00-00.mp4") }
 
 fn parse_motion(line: str) -> Option<beacon.motion.Motion> {
     let (start, end) = parse_numbers(line) ?? return .None
     if start > end { return .None }
     .Some(beacon.motion.Motion { start: start.to_i64(), end: end.to_i64() })
-}
-
-fn parse_sighting(line: str) -> Option<beacon.detection.Sighting> {
-    let parts = line.split(" ")
-    if parts.len() < 7 { return .None }
-    let numbers: Vec<u64> = []
-    for i in 0..6 { numbers.push(std.num.parse_u64(parts[i]) ?? return .None) }
-    // Labels can have spaces.
-    let label = parts[6].clone()
-    for i in 7..parts.len() { label = "$label ${parts[i]}" }
-    let area = beacon.motion.Area { left: numbers[2], top: numbers[3], right: numbers[4], bottom: numbers[5] }
-    .Some(beacon.detection.Sighting { time: numbers[0].to_i64(), label, score: numbers[1], area })
 }
 
 /// The two numbers in a line.

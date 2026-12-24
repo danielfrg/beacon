@@ -1,0 +1,26 @@
+namespace beacon.handlers.api.switches
+
+/// What Beacon does with a camera now.
+pub fn show(id: str) -> beacon.cameras.Switches
+    needs { beacon.services.Cameras, beacon.services.Switches }
+    fails { std.NotFound } {
+    let _ = beacon.services.Cameras.get(id)?
+    beacon.services.Switches.of(id)
+}
+
+/// Changes it, and returns how it is after that.
+pub fn update(id: str, switches: beacon.cameras.Switches) -> beacon.cameras.Switches
+    needs { beacon.services.Cameras, beacon.services.Switches, beacon.services.Logs }
+    fails { std.NotFound } {
+    let _ = beacon.services.Cameras.get(id)?
+    let before = beacon.services.Switches.of(id)
+    beacon.services.Switches.set(id, switches)
+    let after = beacon.services.Switches.of(id)
+    for (name, was, is_now) in [
+        ("the camera", before.on, after.on), ("recording", before.record, after.record),
+        ("sound", before.sound, after.sound), ("detection", before.detect, after.detect),
+    ] {
+        if was != is_now { beacon.services.Logs.add("$id: $name turned ${if is_now { "on" } else { "off" }}") }
+    }
+    after
+}

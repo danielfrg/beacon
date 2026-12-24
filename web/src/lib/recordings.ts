@@ -1,4 +1,5 @@
-import type { Activity, Clip, Motion, Sighting } from "./types";
+import { dayOf, formatTime } from "./time";
+import type { Activity, Camera, CameraEvent, Clip, Motion } from "./types";
 
 /** A stretch of time. */
 export interface Span {
@@ -20,9 +21,9 @@ export const loadMotion = (camera: string, signal: AbortSignal) =>
 export const loadActivity = (camera: string, day: string, signal: AbortSignal) =>
   load<Activity[]>(camera, `activity/${day}`, signal);
 
-/** What was seen on one of those days. */
-export const loadSightings = (camera: string, day: string, signal: AbortSignal) =>
-  load<Sighting[]>(camera, `sightings/${day}`, signal);
+/** The events of all cameras that started on one of those days. */
+export const loadEvents = (day: string, signal: AbortSignal) =>
+  loadFrom<CameraEvent[]>(`/api/events/${day}`, signal);
 
 /** The days in UTC, like `2026-01-31`, from one moment to another. */
 export function daysBetween(from: number, to: number): string[] {
@@ -33,10 +34,26 @@ export function daysBetween(from: number, to: number): string[] {
   return days;
 }
 
-async function load<T>(camera: string, what: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(`/api/cameras/${encodeURIComponent(camera)}/${what}`, { signal });
-  if (!response.ok) throw new Error(`${what}: ${response.status}`);
+const load = <T,>(camera: string, what: string, signal: AbortSignal) =>
+  loadFrom<T>(`/api/cameras/${encodeURIComponent(camera)}/${what}`, signal);
+
+export async function loadFrom<T>(url: string, signal: AbortSignal): Promise<T> {
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error(`${url}: ${response.status}`);
   return response.json();
+}
+
+/** The longest video that can be downloaded, in milliseconds. */
+export const MAX_DOWNLOAD = 2 * 60 * 60 * 1000;
+
+/** What a link needs to download the video between two times. */
+export function download(camera: Camera, start: number, end: number) {
+  const [from, to] = [Math.floor(start), Math.ceil(end)];
+  const time = formatTime(from).replace(/[:\u202f]/g, (c) => (c === ":" ? "." : " "));
+  return {
+    href: `/api/cameras/${encodeURIComponent(camera.id)}/download?from=${from}&to=${to}`,
+    download: `${camera.name} ${dayOf(from)} ${time}.mp4`,
+  };
 }
 
 /** The clip that has the moment `at`. `clips` are in order. */

@@ -1,0 +1,10 @@
+namespace beacon.handlers.api.downloads
+
+test "a download is between two times, not too far apart" {
+    assert parse_times("from=1000&to=2000") == .Some((1000, 2000))
+    assert parse_times("to=7201000&from=1000") == .Some((1000, 7_201_000))
+    for bad in ["", "from=1000", "from=2000&to=1000", "from=1000&to=1000", "from=a&to=2000", "from=1000&to=7201001",
+        "from=18446744073709551614&to=18446744073709551615"] {
+        assert parse_times(bad) is .None
+    }
+}

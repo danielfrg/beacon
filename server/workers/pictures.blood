@@ -3,16 +3,25 @@ namespace beacon.workers.pictures
 /// Keeps the newest picture of one camera, connecting again whenever its video stops. Runs until
 /// the app stops.
 pub fn watch(source: beacon.cameras.Source)
-    needs { beacon.services.Pictures, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    needs { beacon.services.Pictures, beacon.services.Switches, std.sys.Process, beacon.services.Logs, std.tasks.Tasks } {
     let id = source.camera.id.clone()
     loop {
+        if !beacon.services.Switches.of(id).on {
+            std.tasks.sleep(std.time.seconds(1)) catch { std.tasks.Cancelled {} => return }
+            continue
+        }
         try {
-            beacon.ffmpeg.pictures(source.url, { move picture => beacon.services.Pictures.put(id, move picture) })?
+            beacon.ffmpeg.pictures(source.url, { move picture =>
+                beacon.services.Pictures.put(id, move picture)
+                beacon.services.Switches.of(id).on
+            })?
+            beacon.services.Pictures.remove(id)
+            continue
         } catch {
             beacon.ffmpeg.Stopped { reason } => {
                 beacon.services.Pictures.remove(id)
                 if std.tasks.scope_cancelled() { return }
-                std.sys.Stdio.eprintln("$id: $reason")
+                beacon.services.Logs.add("$id: $reason")
             }
         }
         // Don't hurry a camera that is restarting.

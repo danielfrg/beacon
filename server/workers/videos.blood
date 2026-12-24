@@ -7,35 +7,39 @@ const LINGER: u64 = 10
 /// Reads one camera's video, and wakes `server` to send it on. All the time with `recordings`, and
 /// otherwise while somebody watches. Runs until the app stops.
 pub fn watch(source: beacon.cameras.Source, recordings: Option<beacon.recordings.Settings>, server: http.ServerHandle)
-    needs { beacon.services.Videos, std.sys.Process, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    needs { beacon.services.Videos, beacon.services.Switches, std.sys.Process, std.sys.Fs, beacon.services.Logs, std.tasks.Tasks } {
     let id = source.camera.id.clone()
-    let is_recorded = recordings is .Some(_)
     let pause = std.time.millis(100)
     loop {
         std.tasks.sleep(pause) catch { std.tasks.Cancelled {} => return }
         pause = std.time.millis(100)
-        if !is_recorded && !beacon.services.Videos.is_watched(id) { continue }
+        let switches = beacon.services.Switches.of(id)
+        let is_recorded = switches.record && recordings is .Some(_)
+        if !switches.on || (!is_recorded && !beacon.services.Videos.is_watched(id)) { continue }
 
         let record_to: Option<str> = .None
-        if recordings is .Some(r) {
+        if is_recorded && recordings is .Some(r) {
             record_to = .Some(r.camera_dir(id))
             // The folder can be gone since the start. If it can't be made again, ffmpeg says why.
             beacon.recordings.prepare(r, id) ?? ()
         }
         let unwatched = 0u64
         try {
-            beacon.ffmpeg.video(source.url, source.sound, record_to, { part =>
+            beacon.ffmpeg.video(source.url, switches.sound, record_to, { part =>
                 if part is .Keyframe(_) {
                     unwatched = if beacon.services.Videos.is_watched(id) { 0 } else { unwatched + 1 }
                 }
                 beacon.services.Videos.add(id, part)
                 server.wake()
-                is_recorded || unwatched < LINGER
+                // ffmpeg has to start again for other switches.
+                let now = beacon.services.Switches.of(id)
+                let is_same = now.on && now.record == switches.record && now.sound == switches.sound
+                is_same && (is_recorded || unwatched < LINGER)
             })?
         } catch {
             beacon.ffmpeg.Stopped { reason } => {
                 if std.tasks.scope_cancelled() { return }
-                std.sys.Stdio.eprintln("$id, video: $reason")
+                beacon.services.Logs.add("$id, video: $reason")
                 // Don't hurry a camera that is restarting.
                 pause = std.time.seconds(5)
             }

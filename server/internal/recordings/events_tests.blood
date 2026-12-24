@@ -1,0 +1,117 @@
+namespace beacon.recordings
+
+const HERE: beacon.motion.Area = beacon.motion.Area { left: 1, top: 2, right: 30, bottom: 40 }
+
+fn event(start: i64, end: i64) -> beacon.events.Event {
+    beacon.events.Event { id: "$start-1", camera: "porch", label: "person", start, end, score: 80, area: HERE }
+}
+
+/// Milliseconds since 1970.
+fn at(time: str) -> i64 fails { std.Malformed } { std.time.parse_rfc3339(time)?.ns / 1_000_000 }
+
+test "events are kept for each day, and the last line counts" {
+    provide { std.sys.MemFs } {
+        let settings = limits(7, .None, 0)
+        let ten = at("2026-01-05T10:00:00Z")?
+        let person = event(ten, ten + 5000)
+        let light = beacon.events.Event { id: "${ten + 1}-2", label: "traffic light", start: ten + 1, ..event(ten, ten + 9000) }
+        prepare(settings, "porch")?
+        save_event(settings, light)?
+        save_event(settings, person)?
+        add_line(settings, "porch", ten, EVENTS, "$ten-3 87 1")?
+        let longer = beacon.events.Event { end: ten + 60_000, score: 91, ..person.clone() }
+        save_event(settings, longer)?
+
+        assert events(settings, "porch", "2026-01-05")? == [longer.clone(), light]
+        assert events(settings, "porch", "2026-01-06")? == []
+        assert (try events(settings, "porch", "../2026-01")).is_err()
+        assert event_days(settings, "porch")? == ["2026-01-05"]
+
+        std.sys.write_text("/rec/porch/$MONDAY", "video")?
+        let found = events(settings, "porch", "2026-01-05")?
+        find_video(settings, "porch", mut found)?
+        assert found[0].has_video
+        let later: Vec<beacon.events.Event> = [event(ten + 3_600_000, ten + 3_601_000)]
+        find_video(settings, "porch", mut later)?
+        assert !later[0].has_video
+    }
+}
+
+test "only events have pictures" {
+    let settings = limits(7, .None, 0)
+    assert event_picture(settings, "porch", "1000-1") == .Some("/rec/porch/events/1000-1.jpg")
+    for bad in ["", "../1000-1", "1000-1/..", "a-1", "1000"] { assert event_picture(settings, "porch", bad) is .None }
+}
+
+test "video of events is kept longer" {
+    let settings = Settings { keep_event_days: 30, ..limits(1, .None, 0) }
+    let all: Vec<Recording> = [
+        Recording { has_event: true, ..recording(MONDAY, 10) }, recording(TUESDAY, 10), recording(WEDNESDAY, 10),
+    ]
+    let now = std.time.parse_rfc3339("2026-01-07T12:00:00Z")?
+    assert names(too_many(settings, all.clone(), now)) == [TUESDAY]
+    // Not forever.
+    assert names(too_many(settings, move all, std.time.parse_rfc3339("2026-02-07T12:00:00Z")?)) == [MONDAY, TUESDAY, WEDNESDAY]
+}
+
+test "video of events goes last, but takes only half of the room" {
+    let now = std.time.parse_rfc3339("2026-01-07T12:00:00Z")?
+    let one: Vec<Recording> = [
+        Recording { has_event: true, ..recording(MONDAY, 10) }, recording(TUESDAY, 10), recording(WEDNESDAY, 10),
+    ]
+    assert names(too_many(limits(30, .Some(20), 0), move one, now)) == [TUESDAY]
+    let two: Vec<Recording> = [
+        Recording { has_event: true, ..recording(MONDAY, 10) }, Recording { has_event: true, ..recording(TUESDAY, 10) },
+        recording(WEDNESDAY, 10),
+    ]
+    assert names(too_many(limits(30, .Some(20), 0), move two, now)) == [MONDAY]
+}
+
+test "recordings with an event are marked, also just before and after it" {
+    provide { std.sys.MemFs } {
+        let settings = limits(30, .None, 0)
+        prepare(settings, "porch")?
+        let ten = at("2026-01-05T10:00:00Z")?
+        // From the end of the second minute into the third.
+        save_event(settings, event(ten + 118_000, ten + 125_000))?
+        let all: Vec<Recording> = []
+        for minute in 0..5 {
+            let changed = std.time.Timestamp { ns: (ten + (minute.to_i64() + 1) * 60_000) * 1_000_000 }
+            all.push(Recording { changed, ..recording("2026-01-05T10-0$minute-00.mp4", 10) })
+        }
+        mark_events(settings, "porch", mut all)?
+        assert all.map({ r => r.has_event }) == [false, true, true, false, false]
+    }
+}
+
+test "old events go, with their pictures" {
+    provide { std.sys.MemFs } {
+        let settings = limits(2, .None, 0)
+        prepare(settings, "porch")?
+        let monday = event(at("2026-01-05T10:00:00Z")?, at("2026-01-05T10:01:00Z")?)
+        let friday = event(at("2026-01-09T10:00:00Z")?, at("2026-01-09T10:01:00Z")?)
+        for e in [monday.clone(), friday.clone()] {
+            save_event(settings, e)?
+            save_event_picture(settings, e, [1, 2])?
+        }
+        clean_events(settings, "porch", std.time.parse_rfc3339("2026-01-09T12:00:00Z")?)?
+        assert event_days(settings, "porch")? == ["2026-01-09"]
+        assert !std.sys.Fs.exists("/rec/porch/events/${monday.id}.jpg")?
+        assert std.sys.Fs.exists("/rec/porch/events/${friday.id}.jpg")?
+    }
+}
+
+test "the video between two times is in pieces" {
+    let clips: Vec<Clip> = [
+        Clip { file: "a.mp4", start: 60_000, end: 120_000 }, Clip { file: "b.mp4", start: 120_000, end: 180_000 },
+        // After the camera was gone for a while.
+        Clip { file: "c.mp4", start: 300_000, end: 360_000 },
+    ]
+    assert pieces_of(clips, "/rec", 90_000, 310_000) == [
+        Piece { path: "/rec/a.mp4", from: 30_000, to: 60_000 }, Piece { path: "/rec/b.mp4", from: 0, to: 60_000 },
+        Piece { path: "/rec/c.mp4", from: 0, to: 10_000 },
+    ]
+    assert pieces_of(clips, "/rec", 70_000, 80_000) == [Piece { path: "/rec/a.mp4", from: 10_000, to: 20_000 }]
+    assert pieces_of(clips, "/rec", 200_000, 290_000).is_empty()
+    assert pieces_of(clips, "/rec", 0, 60_000).is_empty()
+}

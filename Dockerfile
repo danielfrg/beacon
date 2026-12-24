@@ -44,8 +44,11 @@ RUN cd server && blood pkg fetch
 COPY server/ ./server/
 RUN cd server && blood build -o beacon
 
+FROM mwader/static-ffmpeg:8.0@sha256:415a41fa3167b890b9703d20bd0f00bf1e9dab8a4b6c27fef1445b2bf5f1ab4a AS ffmpeg
+
 # `docker build --target test .` runs the tests on Linux.
 FROM build AS test
+COPY --from=ffmpeg /ffmpeg /usr/local/bin/
 RUN cd detector && blood test --engine vm && blood check
 RUN cd server && blood test && blood check
 
@@ -64,8 +67,6 @@ RUN set -eu; \
     dpkg-deb --extract /tmp/coral.deb /tmp/coral; \
     mkdir /out; \
     cp /tmp/coral/usr/lib/*/libedgetpu.so.1.0 /out/libedgetpu.so.1
-
-FROM mwader/static-ffmpeg:8.0@sha256:415a41fa3167b890b9703d20bd0f00bf1e9dab8a4b6c27fef1445b2bf5f1ab4a AS ffmpeg
 
 FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 RUN apt-get update \

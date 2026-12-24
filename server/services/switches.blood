@@ -1,0 +1,43 @@
+namespace beacon.services
+
+/// What Beacon does with each camera. The workers look here all the time, so changes work right away.
+/// They are only in memory: when Beacon starts, the configuration file counts again.
+pub shareable service Switches {
+    /// Starts with what the configuration says. Without a folder for recordings, there is no place to
+    /// keep them or what moves.
+    fn start(cameras: [beacon.cameras.Source], can_record: bool)
+    /// Everything is off for a camera that doesn't exist.
+    fn of(camera: str) -> beacon.cameras.Switches
+    fn set(camera: str, switches: beacon.cameras.Switches)
+}
+
+struct AllSwitches { cameras: Map<str, beacon.cameras.Switches>, can_record: bool }
+
+pub layer Switches.InMemory: Switches {
+    let all: std.sync.Shared<std.sync.Mutex<AllSwitches>> =
+        std.sync.Shared.new_mutex<AllSwitches>(AllSwitches { cameras: Map.new(), can_record: false })
+
+    fn start(cameras: [beacon.cameras.Source], can_record: bool) {
+        std.sync.Shared.with_mutex(all, { mut a =>
+            a.can_record = can_record
+            a.cameras = Map.new()
+            for c in cameras {
+                a.cameras.insert(c.camera.id.clone(), beacon.cameras.Switches {
+                    on: true, record: can_record, sound: c.sound, detect: can_record,
+                })
+            }
+        })
+    }
+    fn of(camera: str) -> beacon.cameras.Switches {
+        let found: Option<beacon.cameras.Switches> = std.sync.Shared.with_mutex(all, { mut a => a.cameras.lookup(camera) })
+        found ?? beacon.cameras.Switches { on: false, record: false, sound: false, detect: false }
+    }
+    fn set(camera: str, switches: beacon.cameras.Switches) {
+        std.sync.Shared.with_mutex(all, { mut a =>
+            if !a.cameras.contains(camera) { return }
+            a.cameras.insert(camera.clone(), beacon.cameras.Switches {
+                record: switches.record && a.can_record, detect: switches.detect && a.can_record, ..switches
+            })
+        })
+    }
+}

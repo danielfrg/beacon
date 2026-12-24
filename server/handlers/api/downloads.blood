@@ -1,0 +1,45 @@
+namespace beacon.handlers.api.downloads
+
+/// The longest download, in milliseconds.
+const MAX_LENGTH: i64 = 7_200_000
+
+/// Starts sending what was recorded between the times in the query to `viewer`.
+pub fn open(id: str, req: http.Request, viewer: u64) -> http.Outcome
+    needs { beacon.services.Cameras, beacon.services.Recordings, beacon.services.Downloads } {
+    if (try beacon.services.Cameras.get(id)) is .Err(_) { return .Reply(http.Response.status(404)) }
+    let .Some((from, to)) = parse_times(req.query().to_str() ?? "") else { return .Reply(http.Response.status_problem(400)) }
+    let pieces = beacon.services.Recordings.between(id, from, to)
+    if pieces.is_empty() { return .Reply(http.Response.status(404)) }
+    if !beacon.services.Downloads.open(viewer, move pieces) {
+        return .Reply(http.Response.status(503).with_header("Retry-After", "30"))
+    }
+    let head = http.ResponseHead.ok()
+    head = head.with_header("Content-Type", "video/mp4") ?? http.ResponseHead.ok()
+    // The name is up to the client.
+    head = head.with_header("Content-Disposition", "attachment") ?? http.ResponseHead.ok()
+    head = head.with_header("Cache-Control", "no-store") ?? http.ResponseHead.ok()
+    .Pull { head }
+}
+
+/// Sends what is ready. Called again when `viewer` can take more.
+pub fn next(viewer: u64, mut out: std.bytes.Bytes) -> http.PullStep needs { beacon.services.Downloads } {
+    match beacon.services.Downloads.read(viewer, mut out) {
+        .Some => .More,
+        .Nothing => .Wait,
+        .Done => .Done,
+        // So that nobody takes half a video for all of it.
+        .Failed => .Abort,
+    }
+}
+
+/// The times in a query like `from=1000&to=2000`. `.None` when they make no sense.
+fn parse_times(query: str) -> Option<(i64, i64)> {
+    let (from, to) = (0u64, 0u64)
+    for pair in query.split("&") {
+        if pair.starts_with("from=") { from = std.num.parse_u64(pair[5..pair.len()]) ?? return .None }
+        if pair.starts_with("to=") { to = std.num.parse_u64(pair[3..pair.len()]) ?? return .None }
+    }
+    // Far more than any time, and still small enough to count with.
+    if to > 1_000_000_000_000_000 || from >= to || (to - from).to_i64() > MAX_LENGTH { return .None }
+    .Some((from.to_i64(), to.to_i64()))
+}

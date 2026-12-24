@@ -1,0 +1,36 @@
+namespace beacon.workers.downloads
+
+/// How many downloads are made at once. The others wait.
+pub const AT_ONCE: u64 = 2
+
+/// Makes the videos clients download, one after the other, and wakes `server` to send them. Runs until
+/// the app stops.
+pub fn serve(server: http.ServerHandle)
+    needs { beacon.services.Downloads, beacon.services.Logs, std.sys.Process, std.tasks.Tasks } {
+    loop {
+        let .Some(job) = beacon.services.Downloads.take() else {
+            std.tasks.sleep(std.time.millis(100)) catch { std.tasks.Cancelled {} => return }
+            continue
+        }
+        let is_whole = true
+        try {
+            beacon.ffmpeg.join(job.pieces, { mut output =>
+                let result = beacon.services.Downloads.add(job.id, mut output)
+                // ffmpeg waits too, as long as nobody reads from it.
+                while result == .Full && !std.tasks.scope_cancelled() {
+                    let _ = try std.tasks.sleep(std.time.millis(10))
+                    result = beacon.services.Downloads.add(job.id, mut output)
+                }
+                server.wake()
+                result == .Taken
+            })?
+        } catch {
+            beacon.ffmpeg.Stopped { reason } => {
+                is_whole = false
+                beacon.services.Logs.add("download: $reason")
+            }
+        }
+        beacon.services.Downloads.end(job.id, is_whole)
+        server.wake()
+    }
+}

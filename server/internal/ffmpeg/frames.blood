@@ -3,8 +3,8 @@ namespace beacon.ffmpeg
 /// Frames larger than this are made smaller, when a camera has no small video.
 const MAX_WIDTH: u64 = 1280
 
-/// Gives `on_frame` the video at `url` as `fps` frames a second, in color.
-pub fn frames(url: str, fps: u64, on_frame: |beacon.frames.Size, [u8]| -> ())
+/// Gives `on_frame` the video at `url` as `fps` frames a second, in color, until it returns false.
+pub fn frames(url: str, fps: u64, on_frame: |beacon.frames.Size, [u8]| -> bool)
     needs { std.sys.Process } fails { Stopped } {
     let output_args = [
         "-an", "-threads", "1", "-filter_threads", "1",
@@ -14,6 +14,7 @@ pub fn frames(url: str, fps: u64, on_frame: |beacon.frames.Size, [u8]| -> ())
     ]
     let size: Option<beacon.frames.Size> = .None
     let is_readable = true
+    let is_wanted = true
     run(url, [], output_args, { mut output =>
         if size is .None {
             let end = std.bytes.find(output, 0, output.len(), b"\n")
@@ -25,12 +26,12 @@ pub fn frames(url: str, fps: u64, on_frame: |beacon.frames.Size, [u8]| -> ())
         }
         if size is .Some(s) {
             // Each frame starts with a line that says FRAME.
-            while output.len() >= 6 + s.bytes() {
-                on_frame(s, output.view_range(6, 6 + s.bytes()))
+            while is_wanted && output.len() >= 6 + s.bytes() {
+                is_wanted = on_frame(s, output.view_range(6, 6 + s.bytes()))
                 output.consume(6 + s.bytes())
             }
         }
-        is_readable
+        is_readable && is_wanted
     })?
-    fail Stopped { reason: "ffmpeg sent frames Beacon can't read" }
+    if !is_readable { fail Stopped { reason: "ffmpeg sent frames Beacon can't read" } }
 }

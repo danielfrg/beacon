@@ -21,3 +21,13 @@ export function onDay(at: number, day: string): number {
   const [year, month, date] = day.split("-").map(Number);
   return new Date(at).setFullYear(year!, month! - 1, date);
 }
+
+/** `45 s`, `12 min` or `1 h 5 min` */
+export function formatLength(milliseconds: number): string {
+  const seconds = Math.max(1, Math.round(milliseconds / 1000));
+  if (seconds < 60) return `${seconds} s`;
+  if (seconds < 600 && seconds % 60) return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  return minutes % 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes / 60} h`;
+}

@@ -1,9 +1,9 @@
 <script lang="ts">
   // Time from top (newest) to bottom. The line stays where it is and time moves below it, by
   // dragging, scrolling or with the arrow keys. A click goes to that moment.
-  import { join, type Span } from "../lib/recordings";
+  import { join, MAX_DOWNLOAD, type Span } from "../lib/recordings";
   import { formatDay, formatShortTime, formatTime } from "../lib/time";
-  import type { Activity, Sighting } from "../lib/types";
+  import type { Activity, CameraEvent } from "../lib/types";
 
   let {
     at,
@@ -11,7 +11,8 @@
     spans,
     motion,
     activity,
-    sightings,
+    events,
+    selection = $bindable(),
     scale,
     onscrub,
     onscrubend,
@@ -24,8 +25,10 @@
     motion: Span[];
     /** How much moved, oldest first. */
     activity: Activity[];
-    /** What was seen, oldest first. */
-    sightings: Sighting[];
+    /** Visits of people and animals, oldest first. */
+    events: CameraEvent[];
+    /** What is chosen to be downloaded. Its ends can be dragged. */
+    selection?: Span;
     /** Milliseconds in a pixel. */
     scale: number;
     /** While moving, with where it is now. */
@@ -58,6 +61,7 @@
   const top = $derived(at + line * scale);
   const bottom = $derived(at - (height - line) * scale);
   const oldest = $derived(spans[0]?.start ?? now);
+  const newest = $derived(spans.at(-1)?.end ?? now);
 
   /** The ones in view, and where to draw them. */
   const place = (spans: Span[]) =>
@@ -100,13 +104,8 @@
   /** How tall the name of what was seen is, and how far from the ends, where the timeline fades. */
   const [NAME, FADE] = [20, 64];
 
-  /** What was seen. Something that comes back soon is the same line. */
-  const seen = $derived(
-    join(
-      sightings.map(({ time }) => ({ start: time, end: time + 10 * SECOND })),
-      Math.max(15 * SECOND, 3 * scale),
-    ),
-  );
+  /** When someone was there. Visits that touch are the same line. */
+  const seen = $derived(join(events, 3 * scale));
 
   /** The names next to it: one for all that is too close together to have its own. */
   const names = $derived(
@@ -114,7 +113,7 @@
       .filter((group) => group.end > bottom && group.start < top)
       .map(({ start, end }) => {
         const labels = new Set<string>();
-        for (const { time, label } of sightings) if (time >= start && time < end) labels.add(label);
+        for (const event of events) if (event.start >= start && event.start <= end) labels.add(event.label);
         // At the newest end, or as close to it as there is to see, below the word "Live".
         const from = Math.max(y(end), y(now) + 14, Math.min(FADE, y(start) - NAME));
         return { start, from, text: [...labels].join(", ") };
@@ -166,6 +165,37 @@
     const clicked = event.clientY - event.currentTarget.getBoundingClientRect().top;
     onscrubend(drag.moved ? at : clamp(at + (line - clicked) * scale));
     drag = undefined;
+  }
+
+  type End = "start" | "end";
+  const ends: End[] = ["end", "start"];
+
+  /** Moves one end of the selection, as far as the other one lets it. */
+  function moveEnd(end: End, time: number) {
+    if (!selection) return;
+    const { start } = selection;
+    if (end === "start") {
+      selection.start = Math.max(oldest, selection.end - MAX_DOWNLOAD, Math.min(time, selection.end - SECOND));
+    } else {
+      selection.end = Math.min(newest, start + MAX_DOWNLOAD, Math.max(time, start + SECOND));
+    }
+  }
+
+  let pulled = $state<End>();
+
+  function pull(event: PointerEvent & { currentTarget: HTMLElement }, end: End) {
+    event.stopPropagation();
+    if (pulled !== end) return;
+    const { top } = event.currentTarget.parentElement!.getBoundingClientRect();
+    moveEnd(end, at + (line - (event.clientY - top)) * scale);
+  }
+
+  function keyEnd(event: KeyboardEvent, end: End) {
+    const by = { ArrowUp: SECOND, ArrowDown: -SECOND, PageUp: MINUTE, PageDown: -MINUTE }[event.key];
+    if (!by || !selection) return;
+    event.preventDefault();
+    event.stopPropagation();
+    moveEnd(end, selection[end] + by);
   }
 
   let wheelEnd: ReturnType<typeof setTimeout>;
@@ -250,6 +280,45 @@
   {#each names as name (name.start)}
     <div class="name" style:translate={`0 ${name.from}px`} style:height={`${NAME}px`}>{name.text}</div>
   {/each}
+
+  {#if selection}
+    {#each place([selection]) as span (span.start)}
+      <div
+        class="selection"
+        style:translate={`0 ${span.from}px`}
+        style:height={`${span.height}px`}
+      ></div>
+    {/each}
+    {#each ends as end (end)}
+      <div
+        class={["end", end, { pulled: pulled === end }]}
+        role="slider"
+        tabindex="0"
+        aria-label={end === "start" ? "Start of the download" : "End of the download"}
+        aria-orientation="vertical"
+        aria-valuemin={oldest}
+        aria-valuemax={newest}
+        aria-valuenow={selection[end]}
+        aria-valuetext={formatTime(selection[end])}
+        style:translate={`0 ${y(selection[end])}px`}
+        onpointerdown={(event) => {
+          event.stopPropagation();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          pulled = end;
+          hover = undefined;
+        }}
+        onpointermove={(event) => pull(event, end)}
+        onpointerup={(event) => {
+          event.stopPropagation();
+          pulled = undefined;
+        }}
+        onpointercancel={() => (pulled = undefined)}
+        onkeydown={(event) => keyEnd(event, end)}
+      >
+        <span>{formatTime(selection[end])}</span>
+      </div>
+    {/each}
+  {/if}
 
   {#if hover !== undefined}
     <div class="hover" style:translate={`0 ${hover}px`}>
@@ -371,6 +440,51 @@
 
   .name::first-letter {
     text-transform: uppercase;
+  }
+
+  .selection {
+    left: 0;
+    width: 100%;
+    background: color-mix(in oklab, var(--text) 12%, transparent);
+  }
+
+  .end {
+    z-index: 2;
+    left: 0;
+    width: 100%;
+    height: 0;
+    border-top: 2px solid var(--text);
+    outline: none;
+  }
+
+  /* What can be grabbed: outside of the selection, so that there is room when it is short. */
+  .timeline > .end span {
+    position: absolute;
+    right: 0.35rem;
+    padding: 0.35rem 0.5rem;
+    background: var(--text);
+    color: var(--bg);
+    font-weight: 640;
+    line-height: 1.2;
+    white-space: nowrap;
+    pointer-events: auto;
+    cursor: ns-resize;
+  }
+
+  .end.end span {
+    bottom: 1px;
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+
+  .end.start span {
+    top: -1px;
+    bottom: auto;
+    border-radius: 0 0 var(--radius) var(--radius);
+  }
+
+  .end:focus-visible span {
+    outline: 2px solid var(--accent-line);
+    outline-offset: 1px;
   }
 
   .line,

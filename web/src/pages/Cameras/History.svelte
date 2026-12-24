@@ -12,11 +12,12 @@
     loadActivity,
     loadClips,
     loadMotion,
+    loadSightings,
     nearest,
     spansOf,
   } from "../../lib/recordings";
   import { dayOf, formatDay, formatTime, onDay } from "../../lib/time";
-  import type { Activity, Camera, Clip, Motion } from "../../lib/types";
+  import type { Activity, Camera, Clip, Motion, Sighting } from "../../lib/types";
 
   let { camera, cameras }: { camera: Camera; cameras: Camera[] } = $props();
 
@@ -27,6 +28,7 @@
   let clips = $state.raw<Clip[]>([]);
   let motion = $state.raw<Motion[]>([]);
   let activity = $state.raw<Activity[]>([]);
+  let sightings = $state.raw<Sighting[]>([]);
   let status = $state<"loading" | "failed" | "ready">("loading");
   let now = $state(Date.now());
   // Changing cameras stays at the same moment.
@@ -77,12 +79,13 @@
     daysBetween(at - 2000 * scale, Math.min(now, at + 1000 * scale)).join(" "),
   );
   /** Days that are over, and don't have to be loaded again while they are on the timeline. */
-  let complete = new Map<string, Activity[]>();
+  let complete = new Map<string, [Activity[], Sighting[]]>();
 
   $effect(() => {
     camera.id;
     complete = new Map();
     activity = [];
+    sightings = [];
   });
 
   $effect(() => {
@@ -97,12 +100,18 @@
         const loaded = await Promise.all(
           wanted.map(async (day) => ({
             day,
-            found: complete.get(day) ?? (await loadActivity(id, day, stop.signal)),
+            found:
+              complete.get(day) ??
+              (await Promise.all([
+                loadActivity(id, day, stop.signal),
+                loadSightings(id, day, stop.signal),
+              ])),
           })),
         );
         if (stop.signal.aborted) return;
         complete = new Map(loaded.filter(({ day }) => day < today!).map((d) => [d.day, d.found]));
-        activity = loaded.flatMap((d) => d.found);
+        activity = loaded.flatMap((d) => d.found[0]);
+        sightings = loaded.flatMap((d) => d.found[1]);
       } catch {
         if (stop.signal.aborted) return;
       }
@@ -220,6 +229,7 @@
             {spans}
             {motion}
             {activity}
+          {sightings}
             {scale}
             onscrub={scrub}
             onscrubend={scrubEnd}
@@ -351,7 +361,7 @@
   }
 
   .time {
-    flex: 0 0 10.5rem;
+    flex: 0 0 14.5rem;
     display: flex;
     flex-direction: column;
   }

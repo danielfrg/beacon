@@ -25,6 +25,11 @@ pub service Api {
     @http.get(path: "/cameras/{id}/activity/{day}")
     fn activity(id: str, day: str) -> Vec<beacon.motion.Activity> fails { std.NotFound }
 
+    /// What was seen on a day in UTC: each kind of thing once for every ten seconds, from `time`, with how
+    /// sure the model was and where it was, both in percent. Oldest first.
+    @http.get(path: "/cameras/{id}/sightings/{day}")
+    fn sightings(id: str, day: str) -> Vec<beacon.detection.Sighting> fails { std.NotFound }
+
     /// A recording, as an MP4. Needs a `Range` header, and can send less than it asks for.
     @http.get(path: "/cameras/{id}/recordings/{file}")
     @http.request(req)

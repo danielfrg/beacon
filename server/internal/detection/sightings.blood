@@ -5,7 +5,7 @@ const MIN_PICTURES: u64 = 3
 
 /// Something that was seen in the ten seconds from `time`, in milliseconds since 1970. `score` is how
 /// sure the model was at best, in percent, and `area` where it was then.
-@derive(Eq, Show)
+@derive(std.Json, Eq, Show)
 pub struct Sighting { time: i64, label: str, score: u64, area: beacon.motion.Area }
 
 /// Turns what the model sees in each picture of a camera into what was seen every ten seconds.

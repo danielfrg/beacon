@@ -3,7 +3,7 @@
   // dragging, scrolling or with the arrow keys. A click goes to that moment.
   import { join, type Span } from "../lib/recordings";
   import { formatDay, formatShortTime, formatTime } from "../lib/time";
-  import type { Activity } from "../lib/types";
+  import type { Activity, Sighting } from "../lib/types";
 
   let {
     at,
@@ -11,6 +11,7 @@
     spans,
     motion,
     activity,
+    sightings,
     scale,
     onscrub,
     onscrubend,
@@ -23,6 +24,8 @@
     motion: Span[];
     /** How much moved, oldest first. */
     activity: Activity[];
+    /** What was seen, oldest first. */
+    sightings: Sighting[];
     /** Milliseconds in a pixel. */
     scale: number;
     /** While moving, with where it is now. */
@@ -93,6 +96,30 @@
     }
     return path;
   });
+
+  /** How tall the name of what was seen is, and how far from the ends, where the timeline fades. */
+  const [NAME, FADE] = [20, 64];
+
+  /** What was seen. Something that comes back soon is the same line. */
+  const seen = $derived(
+    join(
+      sightings.map(({ time }) => ({ start: time, end: time + 10 * SECOND })),
+      Math.max(15 * SECOND, 3 * scale),
+    ),
+  );
+
+  /** The names next to it: one for all that is too close together to have its own. */
+  const names = $derived(
+    join(seen, (NAME + 4) * scale)
+      .filter((group) => group.end > bottom && group.start < top)
+      .map(({ start, end }) => {
+        const labels = new Set<string>();
+        for (const { time, label } of sightings) if (time >= start && time < end) labels.add(label);
+        // At the newest end, or as close to it as there is to see, below the word "Live".
+        const from = Math.max(y(end), y(now) + 14, Math.min(FADE, y(start) - NAME));
+        return { start, from, text: [...labels].join(", ") };
+      }),
+  );
 
   const ticks = $derived.by(() => {
     const [step, parts] = steps.find(([step]) => step / scale >= LABEL_SPACE) ?? steps.at(-1)!;
@@ -213,6 +240,17 @@
 
   <svg class="bars" width={BAR} {height} aria-hidden="true"><path d={bars} /></svg>
 
+  {#each place(seen) as span (span.start)}
+    <div
+      class="seen"
+      style:translate={`0 ${span.from}px`}
+      style:height={`${span.height}px`}
+    ></div>
+  {/each}
+  {#each names as name (name.start)}
+    <div class="name" style:translate={`0 ${name.from}px`} style:height={`${NAME}px`}>{name.text}</div>
+  {/each}
+
   {#if hover !== undefined}
     <div class="hover" style:translate={`0 ${hover}px`}>
       <span>{formatTime(at + (line - hover) * scale)}</span>
@@ -305,6 +343,34 @@
   .bars {
     left: calc(var(--ruler) + 1rem);
     fill: var(--motion);
+  }
+
+  /* Past the widest bar. */
+  .seen {
+    left: calc(var(--ruler) + 1.25rem + 56px);
+    width: 3px;
+    border-radius: 2px;
+    background: var(--seen);
+  }
+
+  .name {
+    /* Readable also where the line is. */
+    z-index: 1;
+    left: calc(var(--ruler) + 1.25rem + 56px);
+    max-width: calc(100% - var(--ruler) - 1.5rem - 56px);
+    overflow: hidden;
+    padding: 0 0.4rem;
+    border-radius: 0 var(--radius) var(--radius) 0;
+    background: var(--seen);
+    color: var(--on-seen);
+    font-weight: 640;
+    line-height: 20px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .name::first-letter {
+    text-transform: uppercase;
   }
 
   .line,

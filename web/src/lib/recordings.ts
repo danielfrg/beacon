@@ -1,4 +1,4 @@
-import type { Activity, Clip, Motion } from "./types";
+import type { Activity, Clip, Motion, Sighting } from "./types";
 
 /** A stretch of time. */
 export interface Span {
@@ -19,6 +19,10 @@ export const loadMotion = (camera: string, signal: AbortSignal) =>
 /** How much moved on one of the days `daysBetween` gives. */
 export const loadActivity = (camera: string, day: string, signal: AbortSignal) =>
   load<Activity[]>(camera, `activity/${day}`, signal);
+
+/** What was seen on one of those days. */
+export const loadSightings = (camera: string, day: string, signal: AbortSignal) =>
+  load<Sighting[]>(camera, `sightings/${day}`, signal);
 
 /** The days in UTC, like `2026-01-31`, from one moment to another. */
 export function daysBetween(from: number, to: number): string[] {

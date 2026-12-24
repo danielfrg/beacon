@@ -22,6 +22,9 @@
   --recorded-track: light-dark(#ececec, #1f1f1f);
   /* Where something moved in it. */
   --motion: light-dark(#2c9a35, #7be081);
+  /* What the detector saw, like a person. */
+  --seen: light-dark(#2563c9, #7db4ff);
+  --on-seen: light-dark(#ffffff, #0b1a30);
 
   --edge: 0.75rem;
   --header: 3rem;

@@ -33,6 +33,9 @@ pub layer ApiHandlers: beacon.routes.Api
     fn activity(id: str, day: str) -> Vec<beacon.motion.Activity> fails { std.NotFound } {
         beacon.handlers.api.recordings.activity(id, day)?
     }
+    fn sightings(id: str, day: str) -> Vec<beacon.detection.Sighting> fails { std.NotFound } {
+        beacon.handlers.api.recordings.sightings(id, day)?
+    }
     fn recording(id: str, file: str, req: http.Request) -> http.Response fails { std.NotFound } {
         beacon.handlers.api.recordings.show(id, file, req)?
     }

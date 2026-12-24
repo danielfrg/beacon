@@ -139,8 +139,15 @@ test "how much moved is kept for each day, as long as the recordings" {
         }
 
         let area = beacon.motion.Area { left: 1, top: 2, right: 30, bottom: 40 }
-        add_sighting(settings, "porch", beacon.detection.Sighting { time: monday, label: "traffic light", score: 87, area })?
+        let light = beacon.detection.Sighting { time: monday, label: "traffic light", score: 87, area }
+        add_sighting(settings, "porch", light)?
         assert std.sys.Fs.read_text("/rec/porch/2026-01-05.seen")? == "$monday 87 1 2 30 40 traffic light\n"
+        let cat = beacon.detection.Sighting { time: monday + 10_000, label: "cat", score: 60, area }
+        add_line(settings, "porch", monday, SEEN, "$monday 87 1")?
+        add_sighting(settings, "porch", cat)?
+        assert sightings(settings, "porch", "2026-01-05")? == [light, cat]
+        assert sightings(settings, "porch", "2026-01-06")? == []
+        assert (try sightings(settings, "porch", "../2026-01")).is_err()
 
         std.sys.write_text("/rec/porch/$TUESDAY", "video")?
         clean(settings)?

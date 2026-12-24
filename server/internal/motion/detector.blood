@@ -17,7 +17,7 @@ const MIN_PIXELS: u64 = 25
 const LEARNING: u64 = 10
 
 /// A part of the picture, in percent from its left and its top.
-@derive(Copy, Eq, Show)
+@derive(std.Json, Copy, Eq, Show)
 pub struct Area { left: u64, top: u64, right: u64, bottom: u64 }
 
 const NOWHERE: Area = Area { left: WIDTH, top: HEIGHT, right: 0, bottom: 0 }

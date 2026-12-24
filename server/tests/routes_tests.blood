@@ -23,6 +23,10 @@ layer TestRecordings: beacon.services.Recordings {
     fn activity(_camera: str, day: str) -> Vec<beacon.motion.Activity> fails { std.NotFound } {
         if day == "2026-01-05" { [beacon.motion.Activity { time: 10_000, amount: 83 }] } else { fail std.NotFound {} }
     }
+    fn sightings(_camera: str, _day: str) -> Vec<beacon.detection.Sighting> fails { std.NotFound } {
+        let area = beacon.motion.Area { left: 1, top: 2, right: 30, bottom: 40 }
+        [beacon.detection.Sighting { time: 10_000, label: "person", score: 80, area }]
+    }
     fn path(_camera: str, file: str) -> str fails { std.NotFound } {
         if file == "2026-01-05T10-00-00.mp4" { "/rec.mp4" } else { fail std.NotFound {} }
     }
@@ -179,6 +183,14 @@ test "how much moved is listed for a day" {
         assert res.body == .Text(r#"[{"time":10000,"amount":83}]"#)
         assert http.call(.Get, "/api/cameras/porch/activity/monday").status == 404
         assert http.call(.Get, "/api/cameras/attic/activity/2026-01-05").status == 404
+    }
+}
+
+test "what was seen is listed for a day" {
+    provide { TestApp } {
+        assert http.call(.Get, "/api/cameras/porch/sightings/2026-01-05").body
+            == .Text(r#"[{"time":10000,"label":"person","score":80,"area":{"left":1,"top":2,"right":30,"bottom":40}}]"#)
+        assert http.call(.Get, "/api/cameras/attic/sightings/2026-01-05").status == 404
     }
 }
 

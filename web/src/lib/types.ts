@@ -17,6 +17,17 @@ export interface Activity {
   amount: number;
 }
 
+/** `Sighting` in `server/internal/detection/sightings.blood`: seen in the ten seconds from `time`. */
+export interface Sighting {
+  time: number;
+  /** As the model calls it, like `person`. */
+  label: string;
+  /** How sure the model was, in percent. */
+  score: number;
+  /** Where it was, in percent of the picture. */
+  area: { left: number; top: number; right: number; bottom: number };
+}
+
 /** `Clip` in `server/internal/recordings/recordings.blood`. Times are milliseconds since 1970. */
 export interface Clip {
   file: string;

@@ -24,12 +24,14 @@ done
 curl --fail --silent --show-error "$address/healthz" >/dev/null || { docker logs "$name"; exit 1; }
 page=$(curl --fail --silent --show-error "$address/")
 grep -q Garden <<<"$page" || { echo "the page doesn't show the camera"; exit 1; }
-script=$(grep -o '/assets/[^"]*\.js' <<<"$page" | head -1)
+script=$(grep -o -m 1 '/assets/[^"]*\.js' <<<"$page")
+script=${script%%$'\n'*}
 curl --fail --silent --show-error --output /dev/null "$address$script"
 echo "ok: the server"
 
-docker exec "$name" ffmpeg -version | head -1
-docker exec "$name" curl --version | head -1
+docker exec "$name" ffmpeg -version >/dev/null
+docker exec "$name" curl --version >/dev/null
+echo "ok: ffmpeg and curl"
 
 # A model file is needed, but nothing has to be found in it.
 errors=$(docker exec "$name" sh -c '

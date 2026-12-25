@@ -15,17 +15,23 @@ pub fn video(url: str, sound: bool, record_to: Option<str>, on_part: |beacon.vid
         for arg in recording_args(dir) { args.push(arg.clone()) }
     }
     for arg in copy_args(sound) { args.push(arg.clone()) }
-    for arg in [
-        // A new part as soon as there is another frame. Not `frag_every_frame`: with sound it writes
-        // frames that are 0 long, and browsers then drop the video until the next keyframe.
-        "-f", "mp4", "-flush_packets", "1", "-frag_duration", "1",
-        "-movflags", "frag_keyframe+empty_moov+default_base_moof",
-    ] { args.push(arg.clone()) }
+    for arg in live_args() { args.push(arg.clone()) }
     run(url, [], args, { mut output =>
         let more = true
         while more && beacon.video.next_part(mut output) is .Some(part) { more = on_part(part) }
         more
     })?
+}
+
+fn live_args() -> Vec<str> {
+    [
+        // A new part as soon as there is another frame. Not `frag_every_frame`: with sound it writes
+        // frames that are 0 long, and browsers then drop the video until the next keyframe.
+        "-f", "mp4", "-flush_packets", "1", "-frag_duration", "1",
+        // Without `skip_trailer` ffmpeg remembers every part, for an index at the end of the video. It never
+        // ends, so that took 6 MB more each hour.
+        "-movflags", "frag_keyframe+empty_moov+default_base_moof+skip_trailer",
+    ]
 }
 
 /// What to take from the camera, as it is.

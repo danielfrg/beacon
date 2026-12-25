@@ -5,16 +5,20 @@ namespace beacon.ffmpeg
 pub fn pictures(url: str, on_picture: |move Vec<u8>| -> bool) needs { std.sys.Process } fails { Stopped } {
     // Decoding only keyframes takes a fraction of the work.
     let input_args = ["-skip_frame", "nokey"]
-    let output_args = [
-        "-an", "-threads", "1", "-filter_threads", "1",
-        "-vf", "scale=1280:-2:out_range=full", "-fps_mode", "passthrough",
-        "-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe",
-    ]
-    run(url, input_args, output_args, { mut output =>
+    run(url, input_args, picture_args(), { mut output =>
         let more = true
         while more && next_picture(mut output) is .Some(picture) { more = on_picture(move picture) }
         more
     })?
+}
+
+fn picture_args() -> Vec<str> {
+    [
+        "-an", "-threads", "1", "-filter_threads", "1",
+        // Counts the pictures instead of using the camera's times: ffmpeg stops when two are the same.
+        "-vf", "scale=1280:-2:out_range=full,settb=1,setpts=N", "-fps_mode", "passthrough",
+        "-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe",
+    ]
 }
 
 /// A picture of `side` by `side`, with red, green and blue for each pixel, as a JPEG.

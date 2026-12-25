@@ -9,3 +9,18 @@ test "pictures are taken one at a time, once they are whole" {
     assert next_picture(mut bytes) == .Some(std.slice.to_vec(b"\xff\xd8two\xff\xd9"))
     assert bytes.is_empty()
 }
+
+test "two keyframes with the same time are two pictures" {
+    provide { std.sys.SystemProcess } {
+        let cmd = std.sys.command("ffmpeg")
+        cmd.args = ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x64:r=1:d=4,settb=1/1000,setpts=trunc(N/2)*1000"]
+        for arg in picture_args() { cmd.args.push(arg.clone()) }
+        cmd.args.push("pipe:1")
+        let count: u64 = 0
+        let _ = read(cmd, "secret", { mut output =>
+            while next_picture(mut output) is .Some(_) { count += 1 }
+            true
+        })?
+        assert count == 4
+    }
+}

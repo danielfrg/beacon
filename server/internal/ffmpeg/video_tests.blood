@@ -1,0 +1,24 @@
+namespace beacon.ffmpeg
+
+test "live video has no index at the end, which ffmpeg would keep in memory" {
+    provide { std.sys.SystemProcess } {
+        let cmd = std.sys.command("ffmpeg")
+        cmd.args = ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x64:r=10:d=1", "-c:v", "mpeg4"]
+        for arg in live_args() { cmd.args.push(arg.clone()) }
+        cmd.args.push("pipe:1")
+        let video: Vec<u8> = []
+        let _ = read(cmd, "secret", { mut output =>
+            video = std.slice.to_vec(output.view_range(0, output.len()))
+            true
+        })?
+        assert contains(video, b"moof")
+        assert !contains(video, b"mfra")
+    }
+}
+
+fn contains(bytes: [u8], what: [u8]) -> bool {
+    for at in 0..bytes.len() {
+        if at + what.len() <= bytes.len() && bytes[at..at + what.len()] == what { return true }
+    }
+    false
+}

@@ -77,9 +77,9 @@ final class FlowUITests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 15))
         card.tap()
         XCTAssertTrue(app.buttons["Move the camera"].waitForExistence(timeout: 10))
-        // Before it hides like the other controls. After that it stays.
+        // The other controls hide by then.
+        sleep(5)
         app.buttons["Move the camera"].tap()
-        sleep(4)
         let video = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Video'")).firstMatch
         let (left, right) = (CGVector(dx: 0.35, dy: 0.5), CGVector(dx: 0.65, dy: 0.5))
         for (step, from, to) in [("there", left, right), ("back", right, left)] {

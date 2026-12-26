@@ -24,7 +24,9 @@ struct RootView: View {
         }
         .tint(.beacon)
         .preferredColorScheme(Appearance(storedValue: appearance).colorScheme)
-        .task(id: settings.baseURL) {
+        // Again when coming back: the server's cameras can be others by then.
+        .task(id: Watching(server: settings.baseURL, isActive: scenePhase == .active)) {
+            guard scenePhase == .active else { return }
             await cameras.load(baseURL: settings.baseURL)
         }
         // New events show up on their own.

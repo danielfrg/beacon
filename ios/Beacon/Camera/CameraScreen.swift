@@ -118,7 +118,7 @@ private struct CameraContent: View {
         }
         .overlay(alignment: .top) { moving.padding(.top, fillsScreen ? 20 : 10) }
         .overlay(alignment: fillsScreen ? .trailing : .bottomLeading) {
-            if model.camera.canMove, model.mode == .live, showsOverlay || model.mover.isOn {
+            if model.camera.canMove, model.mode == .live, !fillsScreen || showsOverlay || model.mover.isOn {
                 Button { withAnimation { model.mover.toggle() } } label: {
                     Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
                         .modifier(OverVideo(isOn: model.mover.isOn))

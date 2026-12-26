@@ -2,7 +2,7 @@ namespace beacon.bootstrap
 
 /// The app: the routes, the handlers that answer them and the services the handlers use.
 /// `main` adds what depends on the settings: the cameras and the frontend.
-pub bundle App = { beacon.routes.WithStreams, beacon.routes.Web.App, WebHandlers, ApiHandlers, beacon.services.Pictures.InMemory, beacon.services.Videos.InMemory, beacon.services.Downloads.InMemory, beacon.services.Crops.InMemory, beacon.services.Switches.InMemory, beacon.services.Status.InMemory, beacon.services.Logs.InMemory }
+pub bundle App = { beacon.routes.WithStreams, beacon.routes.Web.App, WebHandlers, ApiHandlers, beacon.services.Pictures.InMemory, beacon.services.Videos.InMemory, beacon.services.Downloads.InMemory, beacon.services.Crops.InMemory, beacon.services.Switches.InMemory, beacon.services.Moves.InMemory, beacon.services.Status.InMemory, beacon.services.Logs.InMemory }
 
 /// Sends each web route to its handler.
 pub layer WebHandlers: beacon.routes.Web
@@ -28,7 +28,7 @@ pub layer WebHandlers: beacon.routes.Web
 pub layer ApiHandlers: beacon.routes.Api
     needs {
         beacon.services.Cameras, beacon.services.Pictures, beacon.services.Recordings, beacon.services.Switches,
-        beacon.services.Status, beacon.services.Logs, beacon.services.Config,
+        beacon.services.Moves, beacon.services.Status, beacon.services.Logs, beacon.services.Config,
         std.sys.Fs, std.sys.Clock, std.sys.Process,
     } {
     fn cameras() -> Vec<beacon.cameras.Camera> { beacon.handlers.api.cameras.index() }
@@ -50,6 +50,10 @@ pub layer ApiHandlers: beacon.routes.Api
     fn set_switches(id: str, switches: beacon.cameras.Switches) -> beacon.cameras.Switches fails { std.NotFound } {
         beacon.handlers.api.switches.update(id, switches)?
     }
+    fn moving(id: str) -> beacon.handlers.api.moves.Moving fails { std.NotFound } { beacon.handlers.api.moves.show(id)? }
+    fn move_camera(id: str, by: beacon.onvif.Move) -> beacon.handlers.api.moves.Moving fails { std.NotFound } {
+        beacon.handlers.api.moves.create(id, by)?
+    }
     fn status() -> beacon.handlers.api.system.Status { beacon.handlers.api.system.status() }
     fn logs() -> Vec<beacon.services.LogLine> { beacon.services.Logs.list() }
     fn recording(id: str, file: str, req: http.Request) -> http.Response fails { std.NotFound } {
@@ -70,8 +74,8 @@ pub fn frontend(settings: beacon.settings.Settings) -> beacon.inertia.Frontend
 pub fn run(settings: beacon.settings.Settings)
     needs {
         http.Exchange, beacon.services.Pictures, beacon.services.Videos, beacon.services.Downloads,
-        beacon.services.Crops, beacon.services.Switches, beacon.services.Status, beacon.services.Logs, std.tasks.Tasks,
-        std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Process, std.sys.Fs,
+        beacon.services.Crops, beacon.services.Switches, beacon.services.Moves, beacon.services.Status,
+        beacon.services.Logs, std.tasks.Tasks, std.sys.Random, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Process, std.sys.Fs,
     }
     fails { std.sys.IoError, http.RouteConflict } {
     // Better to not start than to find out later that nothing was recorded.
@@ -92,6 +96,7 @@ pub fn run(settings: beacon.settings.Settings)
         let workers = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
         for i in 0..settings.cameras.len() {
             workers.push_linear(fork { beacon.workers.pictures.watch(settings.cameras[i]) })
+            workers.push_linear(fork { beacon.workers.moves.serve(settings.cameras[i]) })
             workers.push_linear(fork { beacon.workers.videos.watch(settings.cameras[i], settings.recordings, handle) })
             workers.push_linear(fork {
                 if settings.recordings is .Some(r) { beacon.workers.motion.watch(settings.cameras[i], r) }

@@ -14,6 +14,11 @@ small_url = "rtsp://{BEACON_CAMERA_USER}:{BEACON_CAMERA_PASSWORD}@192.0.2.10:554
 sound = false
 # Optional: where motion doesn't count, in percent of the picture, like a clock the camera draws.
 ignore_motion = [{ left = 65, top = 0, right = 100, bottom = 10 }]
+# Optional: for a camera that can turn, by dragging its live video. Where it speaks ONVIF, often port 80 or 8000.
+onvif = "http://{BEACON_CAMERA_USER}:{BEACON_CAMERA_PASSWORD}@192.0.2.10:80"
+# Optional: how far to tell it to go for a whole picture, in percent. When it doesn't get as far as the video
+# was dragged, make these bigger, and smaller when it goes too far.
+onvif_turn = { across = 125, down = 155 }
 
 [[cameras]]
 id = "garden"

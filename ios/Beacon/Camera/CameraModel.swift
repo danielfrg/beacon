@@ -13,6 +13,7 @@ final class CameraModel {
     let history: HistoryStore
     let live = LivePlayer()
     let recording: RecordingPlayer
+    let mover: CameraMover
 
     private(set) var mode: Mode = .live
     /// The moment that is shown, or now while live.
@@ -49,8 +50,10 @@ final class CameraModel {
         pending = at
         if at != nil { mode = .history }
         history = HistoryStore(camera: camera, api: api)
+        mover = CameraMover(camera: camera, api: api)
         recording = RecordingPlayer { api.recordingURL(camera, $0) }
         recording.onTime = { [weak self] in self?.at = $0 }
+        mover.onTurning = { [live] in live.isFrozen = $0 }
         recording.onEnd = { [weak self] in self?.goLive() }
     }
 
@@ -72,6 +75,7 @@ final class CameraModel {
 
     func disappear() {
         isVisible = false
+        mover.stop()
         live.stop()
         recording.setPlaying(false)
     }
@@ -158,6 +162,7 @@ final class CameraModel {
     private func enterHistory() {
         guard mode == .live else { return }
         mode = .history
+        mover.stop()
         live.stop()
     }
 

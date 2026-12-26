@@ -18,6 +18,35 @@ extension Milliseconds {
 struct Camera: Codable, Hashable, Identifiable {
     let id: String
     let name: String
+    /// Whether it can be turned.
+    var canMove = false
+
+    enum CodingKeys: String, CodingKey {
+        case id, name
+        case canMove = "can_move"
+    }
+}
+
+extension Camera {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        // Older servers don't say.
+        canMove = try values.decodeIfPresent(Bool.self, forKey: .canMove) ?? false
+    }
+}
+
+/// How far to move what a camera sees, in thousandths of its picture.
+struct Move: Codable, Equatable {
+    let right: Int
+    let down: Int
+}
+
+struct Moving: Codable {
+    let isMoving: Bool
+
+    enum CodingKeys: String, CodingKey { case isMoving = "is_moving" }
 }
 
 /// Anything that goes on from one moment to another.

@@ -51,6 +51,9 @@ pub fn Detector.new(ignore: [Area]) -> Detector {
     Detector { ignored, background: [], changed: [], waiting: [], moved: NOWHERE, frames: 0 }
 }
 
+/// The camera looks somewhere else now, so everything has to be learned again.
+pub fn Detector.forget(mut d: Detector) { d.frames = 0 }
+
 /// How much moves in `frame`, the brightness of each pixel, compared to the ones before: in hundredths
 /// of a percent of the picture, and 0 when nothing does.
 pub fn Detector.moving(mut d: Detector, frame: [u8]) -> u64 {

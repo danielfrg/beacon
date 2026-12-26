@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Link } from "@inertiajs/svelte";
+  import Drag from "../../components/Drag.svelte";
   import Layout from "../../components/Layout.svelte";
   import Live from "../../components/Live.svelte";
   import SoundButton from "../../components/SoundButton.svelte";
@@ -21,7 +22,13 @@
   {/snippet}
 
   <div class="picture">
-    <Live {camera} />
+    {#if camera.can_move}
+      <Drag {camera}>
+        {#snippet children(isTurning)}<Live {camera} isFrozen={isTurning} />{/snippet}
+      </Drag>
+    {:else}
+      <Live {camera} />
+    {/if}
     <div class="sound"><SoundButton /></div>
   </div>
 </Layout>

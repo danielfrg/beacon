@@ -116,6 +116,18 @@ private struct CameraContent: View {
                 .padding(8)
             }
         }
+        .overlay(alignment: .top) { moving.padding(.top, fillsScreen ? 20 : 10) }
+        .overlay(alignment: fillsScreen ? .trailing : .bottomLeading) {
+            if model.camera.canMove, model.mode == .live, showsOverlay || model.mover.isOn {
+                Button { withAnimation { model.mover.toggle() } } label: {
+                    Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                        .modifier(OverVideo(isOn: model.mover.isOn))
+                }
+                .accessibilityLabel("Move the camera")
+                .accessibilityAddTraits(model.mover.isOn ? .isSelected : [])
+                .padding(fillsScreen ? 56 : 8)
+            }
+        }
         .overlay { if fillsScreen, showsOverlay { fullScreenControls.transition(.opacity) } }
     }
 
@@ -128,6 +140,17 @@ private struct CameraContent: View {
             Text(problem).modifier(Notice())
         } else if isWaiting {
             ProgressView().tint(.white).controlSize(.large).allowsHitTesting(false)
+        }
+    }
+
+    /// What to do, or what the camera does.
+    @ViewBuilder private var moving: some View {
+        if model.mover.isOn {
+            Text(model.mover.problem ?? (model.mover.isTurning ? "Turning…" : "Drag or tap to turn"))
+                .font(.caption.weight(.semibold)).foregroundStyle(.white)
+                .padding(.horizontal, 9).padding(.vertical, 5)
+                .background(.black.opacity(0.5), in: Capsule())
+                .allowsHitTesting(false)
         }
     }
 
@@ -349,10 +372,12 @@ private struct DayPicker: View {
 }
 
 private struct OverVideo: ViewModifier {
+    var isOn = false
+
     func body(content: Content) -> some View {
-        content.font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+        content.font(.subheadline.weight(.semibold)).foregroundStyle(isOn ? .black : .white)
             .frame(width: 36, height: 36)
-            .background(.black.opacity(0.5), in: Circle())
+            .background(isOn ? .white : .black.opacity(0.5), in: Circle())
     }
 }
 

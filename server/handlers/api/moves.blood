@@ -1,0 +1,20 @@
+namespace beacon.handlers.api.moves
+
+/// Whether a camera is on its way, or its video still shows that.
+@derive(std.Json, Copy, Eq, Show)
+pub struct Moving { is_moving: bool }
+
+pub fn show(id: str) -> Moving
+    needs { beacon.services.Cameras, beacon.services.Moves, std.sys.Clock }
+    fails { std.NotFound } {
+    if !beacon.services.Cameras.get(id)?.can_move { fail std.NotFound {} }
+    Moving { is_moving: beacon.services.Moves.is_moving(id, std.sys.Clock.wall().ns / 1_000_000) }
+}
+
+pub fn create(id: str, by: beacon.onvif.Move) -> Moving
+    needs { beacon.services.Cameras, beacon.services.Moves, std.sys.Clock }
+    fails { std.NotFound } {
+    if !beacon.services.Cameras.get(id)?.can_move { fail std.NotFound {} }
+    if by.right != 0 || by.down != 0 { beacon.services.Moves.ask(id, by) }
+    show(id)?
+}

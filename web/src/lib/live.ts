@@ -5,8 +5,14 @@ const START_LAG = 0.8;
 /** Seconds of played video kept in memory. */
 const KEEP = 5;
 
-/** Plays the endless MP4 at `url` in `video`. Returns or throws when it ends. */
-export async function playLive(video: HTMLVideoElement, url: string, signal: AbortSignal) {
+/** Plays the endless MP4 at `url` in `video`. Returns or throws when it ends. While `isFrozen`, it is
+ * only kept for later. */
+export async function playLive(
+  video: HTMLVideoElement,
+  url: string,
+  signal: AbortSignal,
+  isFrozen: () => boolean,
+) {
   const response = await fetch(url, { signal });
   if (!response.ok || !response.body) throw new Error(`live video: ${response.status}`);
   const reader = response.body.getReader();
@@ -35,7 +41,7 @@ export async function playLive(video: HTMLVideoElement, url: string, signal: Abo
       buffer.appendBuffer(chunk);
       await event(buffer, "updateend", signal);
       if (video.error) throw video.error;
-      await keepUp(video, buffer, signal);
+      if (!isFrozen()) await keepUp(video, buffer, signal);
       chunk = await read(reader);
     }
   } finally {
@@ -48,6 +54,15 @@ export async function playLive(video: HTMLVideoElement, url: string, signal: Abo
 
 async function read(reader: ReadableStreamDefaultReader<Uint8Array<ArrayBuffer>>) {
   return (await reader.read()).value;
+}
+
+/** Goes on after it was frozen, with what the camera sees now. */
+export function goToNewest(video: HTMLVideoElement) {
+  const { buffered } = video;
+  if (!video.paused || buffered.length === 0) return;
+  const last = buffered.length - 1;
+  video.currentTime = Math.max(buffered.start(last), buffered.end(last) - START_LAG);
+  video.play().catch(() => {});
 }
 
 /** Stays close to the newest frame, and forgets the old ones. */

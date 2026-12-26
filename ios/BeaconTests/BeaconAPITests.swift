@@ -53,6 +53,23 @@ final class BeaconAPITests: XCTestCase {
         XCTAssertTrue(sent.record)
     }
 
+    func testCamerasOfAnOlderServerCannotMove() async throws {
+        StubURLProtocol.handler = { _ in
+            (200, Data(#"[{"id":"a","name":"A"},{"id":"b","name":"B","can_move":true}]"#.utf8))
+        }
+        let cameras = try await api.cameras()
+        XCTAssertEqual(cameras.map(\.canMove), [false, true])
+    }
+
+    func testMoveSendsThousandths() async throws {
+        StubURLProtocol.handler = { _ in (200, Data(#"{"is_moving":true}"#.utf8)) }
+        let isMoving = try await api.move(camera, right: 0.25, down: -0.1004)
+        XCTAssertTrue(isMoving)
+        XCTAssertEqual(StubURLProtocol.lastRequest?.httpMethod, "POST")
+        let sent = try JSONDecoder().decode(Move.self, from: XCTUnwrap(StubURLProtocol.lastBody))
+        XCTAssertEqual(sent, Move(right: 250, down: -100))
+    }
+
     func testProblems() async {
         let answers: [(Int, String, BeaconError)] = [(500, "", .badStatus(500)), (200, "<html>", .invalidResponse)]
         for (status, body, expected) in answers {

@@ -7,6 +7,8 @@ pub struct Camera {
     id: str,
     /// What people call it.
     name: str,
+    /// Whether clients can turn it.
+    can_move: bool,
 }
 
 /// What Beacon does with a camera. Can be changed while it runs, until it starts again.
@@ -34,4 +36,6 @@ pub struct Source {
     ignore_motion: Vec<beacon.motion.Area>,
     /// What the detector looks for.
     find: Vec<str>,
+    /// `.None` when it can't move.
+    controls: Option<beacon.onvif.Controls>,
 }

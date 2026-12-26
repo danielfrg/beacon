@@ -1,5 +1,7 @@
 import AVFoundation
 import Observation
+import UIKit
+import VideoToolbox
 
 /// Shows a camera's live video, about a second behind, and connects again when it is lost.
 @MainActor
@@ -27,6 +29,17 @@ final class LivePlayer {
     var isMuted = true {
         didSet { if isMuted != oldValue { sound.flush() } }
     }
+
+    /// The picture it was frozen at, to show over the video, which goes on.
+    private(set) var still: UIImage?
+    var isFrozen = false {
+        didSet {
+            guard isFrozen != oldValue else { return }
+            still = isFrozen && state == .playing ? picture() : nil
+        }
+    }
+    /// Of the picture, in pixels.
+    private(set) var size = CGSize(width: 16, height: 9)
 
     init() {
         layer.videoGravity = .resizeAspect
@@ -84,6 +97,11 @@ final class LivePlayer {
         }
         let renderer = layer.sampleBufferRenderer
         if renderer.status == .failed || renderer.requiresFlushToResumeDecoding { renderer.flush() }
+        if let format = frames.buffers.first?.formatDescription {
+            let pixels = CMVideoFormatDescriptionGetDimensions(format)
+            let found = CGSize(width: Int(pixels.width), height: Int(pixels.height))
+            if found != size, found.width > 0, found.height > 0 { size = found }
+        }
         for frame in frames.buffers {
             let time = frame.presentationTimeStamp.seconds
             if oldest == nil {
@@ -106,5 +124,16 @@ final class LivePlayer {
         clock.setRate(1, time: CMTime(seconds: newest - Self.startLag, preferredTimescale: 90_000))
         state = .playing
         problem = nil
+    }
+
+    /// What it shows now.
+    private func picture() -> UIImage? {
+        // It is only given while the clock stands.
+        clock.rate = 0
+        defer { clock.rate = 1 }
+        guard let pixels = layer.sampleBufferRenderer.displayedPixelBuffer() else { return nil }
+        var image: CGImage?
+        VTCreateCGImageFromCVPixelBuffer(pixels, options: nil, imageOut: &image)
+        return image.map { UIImage(cgImage: $0) }
     }
 }

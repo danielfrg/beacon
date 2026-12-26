@@ -34,7 +34,7 @@ test "a port that can't be used is refused" {
 test "cameras are read, with passwords from the environment, escaped" {
     let settings = load_from([FILE, ("CAM_USER", "me"), ("CAM_PASSWORD", "p@ss/word")], PORCH)?
     assert settings.cameras.len() == 1
-    assert settings.cameras[0].camera == beacon.cameras.Camera { id: "porch", name: "Porch" }
+    assert settings.cameras[0].camera == beacon.cameras.Camera { id: "porch", name: "Porch", can_move: false }
     assert settings.cameras[0].url == "rtsp://me:p%40ss%2Fword@192.0.2.10/stream"
 }
 
@@ -156,4 +156,18 @@ test "the detector has a model, and finds what the cameras look for" {
     ] {
         assert load_from(vars, "$camera$recordings$bad").is_err()
     }
+}
+
+test "a camera that can move has controls" {
+    let vars = [FILE, ("CAM_USER", "me"), ("CAM_PASSWORD", "p@ss:w/rd")]
+    let settings = load_from(vars, "${PORCH}\nonvif = \"http://{CAM_USER}:{CAM_PASSWORD}@192.0.2.10:80\"\nonvif_turn = { across = 110 }")?
+    assert settings.cameras[0].camera.can_move
+    let .Some(controls) = settings.cameras[0].controls else { assert false; return }
+    assert controls.address == "http://192.0.2.10:80"
+    assert controls.user == "me"
+    assert controls.password == "p@ss:w/rd"
+    assert controls.across == 110
+    assert controls.down == 100
+    assert load_from(vars, "${PORCH}\nonvif = \"http://192.0.2.10\"").is_err()
+    assert load_from(vars, "${PORCH}\nonvif = \"rtsp://me:secret@192.0.2.10\"").is_err()
 }

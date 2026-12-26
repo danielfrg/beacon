@@ -9,7 +9,7 @@ layer OneCamera: beacon.services.Cameras {
     }
 }
 
-fn porch() -> beacon.cameras.Camera { beacon.cameras.Camera { id: "porch", name: "Porch" } }
+fn porch() -> beacon.cameras.Camera { beacon.cameras.Camera { id: "porch", name: "Porch", can_move: true } }
 
 layer TestFiles: beacon.services.WebFiles {
     fn dir() -> str { "/web" }
@@ -55,7 +55,7 @@ layer TestConfig: beacon.services.Config {
 
 fn sources() -> Vec<beacon.cameras.Source> {
     [beacon.cameras.Source {
-        camera: porch(), url: "rtsp://192.0.2.10/a", small_url: .None, sound: true, ignore_motion: [], find: [],
+        camera: porch(), url: "rtsp://192.0.2.10/a", small_url: .None, sound: true, ignore_motion: [], find: [], controls: .None,
     }]
 }
 
@@ -71,6 +71,7 @@ bundle TestApp = {
     TestAssets,
     TestConfig,
     beacon.services.Switches.InMemory,
+    beacon.services.Moves.InMemory,
     beacon.services.Status.InMemory,
     beacon.services.Logs.InMemory,
     std.sys.MemFs,
@@ -93,7 +94,7 @@ test "the API lists the cameras as JSON" {
     provide { TestApp } {
         let res = http.call(.Get, "/api/cameras")
         assert res.status == 200
-        assert res.body == .Text(r#"[{"id":"porch","name":"Porch"}]"#)
+        assert res.body == .Text(r#"[{"id":"porch","name":"Porch","can_move":true}]"#)
     }
 }
 
@@ -116,7 +117,7 @@ test "the home page is given every camera" {
     provide { TestApp } {
         let res = http.call(.Get, "/", VISIT)
         assert res.status == 200
-        assert res.body == .Text(r#"{"component":"Cameras/Index","props":{"cameras":[{"id":"porch","name":"Porch"}]},"url":"/","version":"v1"}"#)
+        assert res.body == .Text(r#"{"component":"Cameras/Index","props":{"cameras":[{"id":"porch","name":"Porch","can_move":true}]},"url":"/","version":"v1"}"#)
     }
 }
 
@@ -124,7 +125,7 @@ test "a camera has its own page" {
     provide { TestApp } {
         let res = http.call(.Get, "/cameras/porch", VISIT)
         assert res.status == 200
-        assert res.body == .Text(r#"{"component":"Cameras/Show","props":{"camera":{"id":"porch","name":"Porch"}},"url":"/cameras/porch","version":"v1"}"#)
+        assert res.body == .Text(r#"{"component":"Cameras/Show","props":{"camera":{"id":"porch","name":"Porch","can_move":true}},"url":"/cameras/porch","version":"v1"}"#)
     }
 }
 
@@ -238,7 +239,7 @@ test "events of all cameras are listed for a day, with a picture" {
 test "the events page is given the days, newest first" {
     provide { TestApp } {
         assert http.call(.Get, "/events", VISIT).body
-            == .Text(r#"{"component":"Events/Index","props":{"cameras":[{"id":"porch","name":"Porch"}],"days":["2026-01-06","2026-01-05"]},"url":"/events","version":"v1"}"#)
+            == .Text(r#"{"component":"Events/Index","props":{"cameras":[{"id":"porch","name":"Porch","can_move":true}],"days":["2026-01-06","2026-01-05"]},"url":"/events","version":"v1"}"#)
     }
 }
 
@@ -246,7 +247,7 @@ test "the settings page is given what is on, and the configuration" {
     provide { TestApp } {
         beacon.services.Switches.start(sources(), true)
         assert http.call(.Get, "/settings", VISIT).body
-            == .Text(r#"{"component":"Settings/Index","props":{"cameras":[{"camera":{"id":"porch","name":"Porch"},"switches":{"on":true,"record":true,"sound":true,"detect":true}}],"config":"[server]","can_record":true,"can_detect":false},"url":"/settings","version":"v1"}"#)
+            == .Text(r#"{"component":"Settings/Index","props":{"cameras":[{"camera":{"id":"porch","name":"Porch","can_move":true},"switches":{"on":true,"record":true,"sound":true,"detect":true}}],"config":"[server]","can_record":true,"can_detect":false},"url":"/settings","version":"v1"}"#)
     }
 }
 
@@ -371,5 +372,31 @@ test "a camera has a page with its history" {
         let .Text(body) = res.body else { assert false; return }
         assert body.contains("Cameras/History")
         assert http.call(.Get, "/cameras/attic/history", VISIT).status == 404
+    }
+}
+
+test "moves are added up until the camera does them" {
+    provide { TestApp } {
+        assert http.call(.Get, "/api/cameras/porch/move").body == .Text(r#"{"is_moving":false}"#)
+        for _ in 0..2 {
+            let res = http.call(.Post, "/api/cameras/porch/move", "Content-Type: application/json\r\n", r#"{"right":300,"down":-20}"#)
+            assert res.status == 200
+            assert res.body == .Text(r#"{"is_moving":true}"#)
+        }
+        assert beacon.services.Moves.take("porch") == .Some(beacon.onvif.Move { right: 600, down: -40 })
+        assert beacon.services.Moves.take("porch") == .None
+        assert beacon.services.Moves.is_moving("porch", 0)
+        // The video comes later.
+        beacon.services.Moves.end("porch", 1000)
+        assert beacon.services.Moves.is_moving("porch", 3000)
+        assert !beacon.services.Moves.is_moving("porch", 3900)
+        assert http.call(.Get, "/api/cameras/attic/move").status == 404
+    }
+}
+
+test "a client can't ask for more than all the way round" {
+    provide { beacon.services.Moves.InMemory } {
+        for _ in 0..3 { beacon.services.Moves.ask("porch", beacon.onvif.Move { right: 9_000_000_000_000_000_000, down: 0 }) }
+        assert beacon.services.Moves.take("porch") == .Some(beacon.onvif.Move { right: 10_000, down: 0 })
     }
 }

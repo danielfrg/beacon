@@ -44,6 +44,16 @@ pub service Api {
     @http.body(switches)
     fn set_switches(id: str, switches: beacon.cameras.Switches) -> beacon.cameras.Switches fails { std.NotFound }
 
+    /// Whether a camera is moving, until its live video shows that it is there. 404 when it can't move.
+    @http.get(path: "/cameras/{id}/move")
+    fn moving(id: str) -> beacon.handlers.api.moves.Moving fails { std.NotFound }
+
+    /// Moves what a camera sees, by thousandths of its picture: `{"right":500,"down":0}` brings what is at
+    /// the right edge to the middle. Moves that arrive while it is moving are added up.
+    @http.post(path: "/cameras/{id}/move")
+    @http.body(by)
+    fn move_camera(id: str, by: beacon.onvif.Move) -> beacon.handlers.api.moves.Moving fails { std.NotFound }
+
     /// How Beacon is doing, and what it uses.
     @http.get(path: "/status")
     fn status() -> beacon.handlers.api.system.Status

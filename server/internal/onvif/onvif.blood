@@ -1,0 +1,188 @@
+/// Moves cameras with ONVIF, which most cameras that can move understand: XML over HTTP.
+namespace beacon.onvif
+
+/// Where a camera takes its orders.
+pub struct Controls {
+    /// Like `http://192.0.2.10:80`, without the user and password.
+    address: str,
+    user: str,
+    password: str,
+    /// How far to turn it to move the picture by its own size, in percent of what the camera thinks. They
+    /// know their lenses badly: wide ones often don't turn enough.
+    across: i64,
+    down: i64,
+}
+
+/// How far to move what the camera sees, in thousandths of the picture.
+@derive(std.Json, Copy, Eq, Show)
+pub struct Move { right: i64, down: i64 }
+
+/// The camera didn't do it.
+@derive(Eq, Show)
+pub struct Refused { reason: str }
+
+/// What there is to know about a camera before it can be moved.
+pub struct Connection {
+    /// The path that moves it.
+    path: str,
+    profile: str,
+    /// How far the camera's clock is ahead, in nanoseconds. It refuses orders from another time.
+    clock: i64,
+}
+
+const DEVICE: str = "/onvif/device_service"
+const FOV: str = "http://www.onvif.org/ver10/tptz/PanTiltSpaces/TranslationSpaceFov"
+
+pub fn connect(controls: Controls) -> Connection
+    needs { std.sys.Process, std.sys.Clock, std.sys.Random }
+    fails { Refused } {
+    let time = send(controls, DEVICE, "", "<GetSystemDateAndTime xmlns=\"http://www.onvif.org/ver10/device/wsdl\"/>")?
+    let clock = time_in(time)? - std.sys.Clock.wall().ns
+    let found = order(controls, clock, DEVICE, "<GetCapabilities xmlns=\"http://www.onvif.org/ver10/device/wsdl\"><Category>All</Category></GetCapabilities>")?
+    let media = path_of(found, "Media") ?? fail Refused { reason: "it has no video over ONVIF" }
+    let path = path_of(found, "PTZ") ?? fail Refused { reason: "it can't move" }
+    let profiles = order(controls, clock, media, "<GetProfiles xmlns=\"http://www.onvif.org/ver10/media/wsdl\"/>")?
+    let profile = profile_in(profiles) ?? fail Refused { reason: "none of its videos can move" }
+    Connection { path, profile, clock }
+}
+
+/// Starts to move it. It can take some seconds until it is there.
+pub fn move_by(controls: Controls, connection: Connection, by: Move)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Random }
+    fails { Refused } {
+    let x = decimal(by.right * controls.across * 2)
+    // Up is more for the camera.
+    let y = decimal(0 - by.down * controls.down * 2)
+    let answer = order(controls, connection.clock, connection.path, """
+<RelativeMove xmlns="http://www.onvif.org/ver20/ptz/wsdl"><ProfileToken>${connection.profile}</ProfileToken><Translation><PanTilt xmlns="http://www.onvif.org/ver10/schema" x="$x" y="$y" space="$FOV"/></Translation></RelativeMove>
+""")?
+    if !answer.contains("RelativeMoveResponse") { fail Refused { reason: "it didn't understand" } }
+}
+
+/// The most a camera moves at once: from the middle of the picture to its edge, as it thinks.
+pub fn first_step(controls: Controls, by: Move) -> Move {
+    let (most_right, most_down) = (50_000 / controls.across, 50_000 / controls.down)
+    Move {
+        right: std.num.clamp(by.right, 0 - most_right, most_right),
+        down: std.num.clamp(by.down, 0 - most_down, most_down),
+    }
+}
+
+/// Hundred thousandths, as XML wants them: `-0.29920`.
+fn decimal(value: i64) -> str {
+    let size = if value < 0 { 0 - value } else { value }
+    let part = "${size % 100_000}"
+    while part.len() < 5 { part = "0$part" }
+    "${if value < 0 { "-" } else { "" }}${size / 100_000}.$part"
+}
+
+/// Sends an order with the password. Not the password itself, but what only someone who knows it can make.
+fn order(controls: Controls, clock: i64, path: str, body: str) -> str
+    needs { std.sys.Process, std.sys.Clock, std.sys.Random }
+    fails { Refused } {
+    let nonce = std.sys.Random.bytes(16) catch { _ => fail Refused { reason: "there are no random numbers" } }
+    let now = std.time.utc(std.time.Timestamp { ns: std.sys.Clock.wall().ns + clock })
+    send(controls, path, login(controls, nonce, std.time.format_civil(now, "%Y-%m-%dT%H:%M:%SZ")), body)?
+}
+
+fn login(controls: Controls, nonce: [u8], created: str) -> str {
+    let secret = std.bytes.Bytes.new()
+    secret.push_bytes(nonce)
+    secret.push_bytes(std.bytes.of_str(created))
+    secret.push_bytes(std.bytes.of_str(controls.password))
+    let digest = std.crypto.sha1(secret.view_of())
+    let types = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss"
+    """
+<s:Header><Security s:mustUnderstand="1" xmlns="$types-wssecurity-secext-1.0.xsd"><UsernameToken><Username>${escape(controls.user)}</Username><Password Type="$types-username-token-profile-1.0#PasswordDigest">${base64(digest)}</Password><Nonce EncodingType="$types-soap-message-security-1.0#Base64Binary">${base64(nonce)}</Nonce><Created xmlns="$types-wssecurity-utility-1.0.xsd">$created</Created></UsernameToken></Security></s:Header>
+"""
+}
+
+fn send(controls: Controls, path: str, header: str, body: str) -> str needs { std.sys.Process } fails { Refused } {
+    let cmd = std.sys.command("curl")
+    cmd.args = [
+        "--silent", "--show-error", "--globoff", "--proto", "=http,https", "--max-time", "8", "--max-filesize", "1M",
+        "--header", "Content-Type: application/soap+xml; charset=utf-8", "--data-binary", "@-",
+        "--url", "${controls.address}$path",
+    ]
+    let curl = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped()) catch {
+        e => fail Refused { reason: "curl didn't start: ${e.kind}" }
+    }
+    let output = std.bytes.Bytes.new()
+    let request = """
+<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope">$header<s:Body>$body</s:Body></s:Envelope>
+"""
+    let written = try curl.write_all(std.bytes.of_str(request.trim()))
+    curl.close_stdin()
+    let is_done = written.is_ok() && loop {
+        let read = try curl.read_stdout_within(mut output, TEN_SECONDS)
+        if read is .Ok(0) { break true }
+        if read.is_err() || output.len() > MAX_ANSWER { break false }
+    }
+    std.sys.IoChild.abort(move curl)
+    let answer = output.to_str() ?? ""
+    // curl's own words have the camera's address, so they stay out.
+    if !is_done || answer.is_empty() { fail Refused { reason: "it doesn't answer" } }
+    if answer.contains("Fault>") {
+        fail Refused { reason: if answer.contains("NotAuthorized") { "wrong user or password" } else { "it refused" } }
+    }
+    answer
+}
+
+const TEN_SECONDS: u64 = 10_000_000_000
+const MAX_ANSWER: u64 = 1_048_576
+
+/// What is in the first element with this name, whatever comes before its colon.
+fn value(xml: str, name: str) -> Option<str> {
+    let start = (xml.find("$name>") ?? return .None) + name.len() + 1
+    let rest = xml[start..xml.len()].clone()
+    let end = rest.find("<") ?? return .None
+    .Some(rest[0..end].trim().clone())
+}
+
+/// The camera's time, in nanoseconds since 1970.
+fn time_in(xml: str) -> i64 fails { Refused } {
+    let start = xml.find("UTCDateTime>") ?? fail Refused { reason: "it doesn't say what time it is" }
+    let utc = xml[start..xml.len()].clone()
+    let text = "${digits(utc, "Year")}-${digits(utc, "Month")}-${digits(utc, "Day")}T${digits(utc, "Hour")}:${digits(utc, "Minute")}:${digits(utc, "Second")}Z"
+    let time = std.time.parse_rfc3339(text) catch { _ => fail Refused { reason: "it doesn't say what time it is" } }
+    time.ns
+}
+
+/// A number of at least two digits.
+fn digits(xml: str, name: str) -> str {
+    let found = value(xml, name) ?? ""
+    if found.len() == 1 { "0$found" } else { found }
+}
+
+/// Where a part of the camera takes its orders. Without the address: it can be another one from there.
+fn path_of(xml: str, part: str) -> Option<str> {
+    let start = xml.find("$part>") ?? return .None
+    let link = value(xml[start..xml.len()].clone(), "XAddr") ?? return .None
+    let pieces = link.split("://")
+    let rest = pieces[pieces.len() - 1].clone()
+    let slash = rest.find("/") ?? return .None
+    .Some(rest[slash..rest.len()].clone())
+}
+
+/// The first of the camera's videos that can move.
+fn profile_in(xml: str) -> Option<str> {
+    let parts = xml.split("Profiles ")
+    for part in parts[1..] {
+        if !part.contains("PTZConfiguration") { continue }
+        let start = (part.find("token=\"") ?? return .None) + 7
+        let rest = part[start..part.len()].clone()
+        let end = rest.find("\"") ?? return .None
+        return .Some(rest[0..end].clone())
+    }
+    .None
+}
+
+fn base64(bytes: [u8]) -> str {
+    let out = std.Vec.filled(std.enc.base64_encoded_len(bytes.len(), .Standard), 0u8)
+    let _ = std.enc.base64_encode_into(bytes, .Standard, mut out)
+    let text = std.bytes.Bytes.new()
+    text.push_bytes(out)
+    text.to_str() ?? ""
+}
+
+fn escape(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;") }

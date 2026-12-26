@@ -4,7 +4,8 @@ namespace beacon.workers.motion
 /// recordings. Gives the detector what moves. Runs until the app stops.
 pub fn watch(source: beacon.cameras.Source, recordings: beacon.recordings.Settings)
     needs {
-        beacon.services.Crops, beacon.services.Switches, std.sys.Process, std.sys.Fs, std.sys.Clock, beacon.services.Logs, std.tasks.Tasks,
+        beacon.services.Crops, beacon.services.Switches, beacon.services.Moves, std.sys.Process, std.sys.Fs, std.sys.Clock,
+        beacon.services.Logs, std.tasks.Tasks,
     } {
     let id = source.camera.id.clone()
     let url = source.small_url ?? source.url.clone()
@@ -23,8 +24,11 @@ pub fn watch(source: beacon.cameras.Source, recordings: beacon.recordings.Settin
         try {
             beacon.ffmpeg.frames(url, beacon.motion.FPS, { size, frame =>
                 beacon.frames.shrink(size, frame, small, mut gray)
-                let amount = detector.moving(gray)
                 let now = std.sys.Clock.wall().ns / 1_000_000
+                // While the camera itself moves, everything does.
+                let is_turning = beacon.services.Moves.is_moving(id, now)
+                if is_turning { detector.forget() }
+                let amount = if is_turning { 0 } else { detector.moving(gray) }
                 save(recordings, id, tracker.add(amount > 0, now), meter.add(amount, now))
                 if amount > 0 && beacon.services.Crops.side() is .Some(side) {
                     let square = beacon.detection.square_around(detector.area(), size, side)

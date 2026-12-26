@@ -38,6 +38,10 @@ line counts. What can be turned off in the web client is in `services/switches.b
 What Beacon has to say goes to `services/logs.blood`, which prints it and keeps it for the settings page.
 Never put a camera's address in it, or anything else that can have a password.
 
+Cameras with `onvif` in `beacon.toml` can be turned: clients ask in parts of the picture, moves wait in
+`services/moves.blood`, and `workers/moves.blood` sends them to the camera with `internal/onvif/`. Cameras don't
+say when they are there and their video comes seconds later, so both are estimates. Meanwhile motion isn't looked for.
+
 ## Detector
 
 `detector/` is a Blood package and a program of its own: pictures go in through stdin, and a line of JSON
@@ -80,6 +84,7 @@ XcodeGen, so never edit that. In `ios/Beacon/`:
 
 - `API/`: what the server answers, a mirror of `routes/api.blood` and `routes/streams.blood`
 - `Cameras/`: the list. `Camera/`: one camera, with `CameraModel` for being live or at a moment of its recordings
+  and `CameraMover` for turning it
 - `Timeline/`: `TimelineLayout` has the math, `TimelineScroller` the gestures
 - `Live/`: takes the endless MP4 apart, because iOS can't play one from a connection
 - `Recordings/`: plays clip after clip. `AVPlayer` doesn't take the short answers of the recordings route,

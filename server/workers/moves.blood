@@ -1,0 +1,39 @@
+namespace beacon.workers.moves
+
+/// Moves one camera when a client asks for it. Runs until the app stops.
+pub fn serve(source: beacon.cameras.Source)
+    needs {
+        beacon.services.Moves, beacon.services.Logs, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks,
+    } {
+    let .Some(controls) = source.controls else { return }
+    let id = source.camera.id.clone()
+    let connection: Option<beacon.onvif.Connection> = .None
+    loop {
+        let .Some(left) = beacon.services.Moves.take(id) else {
+            std.tasks.sleep(std.time.millis(50)) catch { std.tasks.Cancelled {} => return }
+            continue
+        }
+        try {
+            while left.right != 0 || left.down != 0 {
+                if connection is .None { connection = .Some(beacon.onvif.connect(controls)?) }
+                let step = beacon.onvif.first_step(controls, left)
+                if connection is .Some(c) { beacon.onvif.move_by(controls, c, step)? }
+                left = beacon.onvif.Move { right: left.right - step.right, down: left.down - step.down }
+                std.tasks.sleep(time_for(step)) catch { std.tasks.Cancelled {} => return }
+            }
+        } catch {
+            beacon.onvif.Refused { reason } => {
+                // It can have restarted, with another time. The next move finds out.
+                connection = .None
+                beacon.services.Logs.add("$id didn't move: $reason")
+            }
+        }
+        beacon.services.Moves.end(id, std.sys.Clock.wall().ns / 1_000_000)
+    }
+}
+
+/// How long a camera takes to turn. It answers before it is there, and many never say when they are.
+fn time_for(step: beacon.onvif.Move) -> std.time.Duration {
+    let far = std.num.max(std.num.max(step.right, 0 - step.right), std.num.max(step.down, 0 - step.down))
+    std.time.millis(500 + far * 3)
+}

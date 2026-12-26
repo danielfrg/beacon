@@ -1,0 +1,38 @@
+namespace beacon.onvif
+
+fn controls() -> Controls {
+    Controls { address: "http://192.0.2.10", user: "me", password: "userpassword", across: 100, down: 100 }
+}
+
+test "moves are numbers with a point" {
+    assert decimal(29_920) == "0.29920"
+    assert decimal(-100_000) == "-1.00000"
+    assert decimal(-7) == "-0.00007"
+}
+
+test "a long way takes more than one step" {
+    assert first_step(controls(), Move { right: 900, down: -20 }) == Move { right: 500, down: -20 }
+    assert first_step(Controls { across: 125, ..controls() }, Move { right: -900, down: 0 }) == Move { right: -400, down: 0 }
+}
+
+test "the login has a digest instead of the password" {
+    // The example of the ONVIF programmer's guide.
+    let nonce = b"\x2c\xaa\x88\xe8\x6f\xc0\x8a\x42\x82\x42\xb3\x74\xce\xa6\x45\x96"
+    let header = login(controls(), nonce, "2010-09-16T07:50:45Z")
+    assert header.contains(">tuOSpGlFlIXsozq4HFNeeGeFLEI=<")
+    assert !header.contains("userpassword")
+}
+
+test "a camera's answers are understood" {
+    let time = "<tt:LocalDateTime><tt:Hour>1</tt:Hour></tt:LocalDateTime><tt:UTCDateTime><tt:Time><tt:Hour>0</tt:Hour><tt:Minute>1</tt:Minute><tt:Second>40</tt:Second></tt:Time><tt:Date><tt:Year>1970</tt:Year><tt:Month>1</tt:Month><tt:Day>1</tt:Day></tt:Date></tt:UTCDateTime>"
+    assert time_in(time)? == 100_000_000_000
+    assert (try time_in("<a/>")).is_err()
+
+    let found = "<tt:Media><tt:XAddr>http://192.0.2.99/onvif/media_service</tt:XAddr></tt:Media><tt:PTZ><tt:XAddr>http://192.0.2.99:80/onvif/ptz</tt:XAddr></tt:PTZ>"
+    assert path_of(found, "Media") == .Some("/onvif/media_service")
+    assert path_of(found, "PTZ") == .Some("/onvif/ptz")
+    assert path_of(found, "Imaging") == .None
+
+    let profiles = "<trt:Profiles token=\"still\"></trt:Profiles><trt:Profiles fixed=\"true\" token=\"main\"><tt:PTZConfiguration token=\"0\"/></trt:Profiles>"
+    assert profile_in(profiles) == .Some("main")
+}

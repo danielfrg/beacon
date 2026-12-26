@@ -2,6 +2,7 @@ import XCTest
 
 /// Uses the app with a real server, which has to have a recording. Without `TEST_RUNNER_BEACON_URL` they are
 /// skipped. `TEST_RUNNER_SCREENSHOTS` is a folder for pictures of each step, in the simulator.
+/// `TEST_RUNNER_MOVE_CAMERA` is the name of a camera that may be turned: it is, there and back.
 final class FlowUITests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -68,6 +69,31 @@ final class FlowUITests: XCTestCase {
         sleep(1)
         app.buttons["Go to live"].tap()
         XCTAssertTrue(app.staticTexts["Live"].waitForExistence(timeout: 10))
+    }
+
+    func testMovingTheCamera() throws {
+        guard let name = ProcessInfo.processInfo.environment["MOVE_CAMERA"] else { throw XCTSkip("no camera to turn") }
+        let card = app.buttons["\(name), live"]
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        card.tap()
+        XCTAssertTrue(app.buttons["Move the camera"].waitForExistence(timeout: 10))
+        // Before it hides like the other controls. After that it stays.
+        app.buttons["Move the camera"].tap()
+        sleep(4)
+        let video = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Video'")).firstMatch
+        let (left, right) = (CGVector(dx: 0.35, dy: 0.5), CGVector(dx: 0.65, dy: 0.5))
+        for (step, from, to) in [("there", left, right), ("back", right, left)] {
+            snap("move-\(step)-1-before")
+            video.coordinate(withNormalizedOffset: from)
+                .press(forDuration: 0.05, thenDragTo: video.coordinate(withNormalizedOffset: to), withVelocity: .slow,
+                       thenHoldForDuration: 0.2)
+            XCTAssertTrue(app.staticTexts["Turning…"].waitForExistence(timeout: 3))
+            snap("move-\(step)-2-turning")
+            XCTAssertTrue(app.staticTexts["Drag or tap to turn"].waitForExistence(timeout: 20))
+            snap("move-\(step)-3-there")
+        }
+        app.buttons["Move the camera"].tap()
+        XCTAssertFalse(app.staticTexts["Drag or tap to turn"].exists)
     }
 
     /// Recordings are about a minute each, so at 8× it goes through some of them.

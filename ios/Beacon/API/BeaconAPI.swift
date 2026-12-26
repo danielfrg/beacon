@@ -61,11 +61,20 @@ struct BeaconAPI {
 
     /// Returns how it is after that.
     func set(_ switches: Switches, for camera: Camera) async throws -> Switches {
-        var request = URLRequest(url: url(["cameras", camera.id, "switches"]))
-        request.httpMethod = "PUT"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(switches)
-        return try decode(await send(request))
+        try await send("PUT", switches, to: ["cameras", camera.id, "switches"])
+    }
+
+    /// Moves what it sees, by parts of its picture. Returns whether it is moving.
+    func move(_ camera: Camera, right: Double, down: Double) async throws -> Bool {
+        let move = Move(right: Int((right * 1000).rounded()), down: Int((down * 1000).rounded()))
+        let answer: Moving = try await send("POST", move, to: ["cameras", camera.id, "move"])
+        return answer.isMoving
+    }
+
+    /// Until its live video shows that it is there.
+    func isMoving(_ camera: Camera) async throws -> Bool {
+        let answer: Moving = try await get(["cameras", camera.id, "move"])
+        return answer.isMoving
     }
 
     /// The newest picture, as a JPEG.
@@ -105,6 +114,14 @@ struct BeaconAPI {
 
     private func get<T: Decodable>(_ path: [String]) async throws -> T {
         try decode(await send(URLRequest(url: url(path))))
+    }
+
+    private func send<T: Decodable>(_ method: String, _ body: some Encodable, to path: [String]) async throws -> T {
+        var request = URLRequest(url: url(path))
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(body)
+        return try decode(await send(request))
     }
 
     private func decode<T: Decodable>(_ data: Data) throws -> T {

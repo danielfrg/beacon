@@ -1,0 +1,61 @@
+namespace beacon.services
+
+/// Moves of the cameras that clients asked for. A worker for each camera does them
+/// (`beacon.workers.moves`), one after the other.
+pub shareable service Moves {
+    /// Adds to what the camera still has to move.
+    fn ask(camera: str, by: beacon.onvif.Move)
+    /// Whether its video still shows it turning, or will. Times are milliseconds since 1970.
+    fn is_moving(camera: str, now: i64) -> bool
+
+    /// For the workers: all that was asked for since the last time. The camera counts as moving until
+    /// `end`.
+    fn take(camera: str) -> Option<beacon.onvif.Move>
+    fn end(camera: str, now: i64)
+}
+
+/// How long after the camera stopped its video does, in milliseconds. Cameras take a while to send it.
+const VIDEO_DELAY: i64 = 2800
+const FOREVER: i64 = 9_000_000_000_000_000_000
+/// The most that can wait, in thousandths of the picture: more than all the way round.
+const MAX_WAITING_MOVE: i64 = 10_000
+
+struct AllMoves {
+    waiting: Map<str, beacon.onvif.Move>,
+    /// Until when each camera moves, as its video shows it.
+    until: Map<str, i64>,
+}
+
+pub layer Moves.InMemory: Moves {
+    let all: std.sync.Shared<std.sync.Mutex<AllMoves>> =
+        std.sync.Shared.new_mutex<AllMoves>(AllMoves { waiting: Map.new(), until: Map.new() })
+
+    fn ask(camera: str, by: beacon.onvif.Move) {
+        std.sync.Shared.with_mutex(all, { mut a =>
+            let before = a.waiting.lookup(camera) ?? beacon.onvif.Move { right: 0, down: 0 }
+            a.waiting.insert(camera.clone(), beacon.onvif.Move {
+                right: add_move(before.right, by.right), down: add_move(before.down, by.down),
+            })
+        })
+    }
+    fn is_moving(camera: str, now: i64) -> bool {
+        std.sync.Shared.with_mutex(all, { mut a => a.waiting.contains(camera) || (a.until.lookup(camera) ?? 0) > now })
+    }
+    fn take(camera: str) -> Option<beacon.onvif.Move> {
+        std.sync.Shared.with_mutex(all, { mut a => {
+            let next = a.waiting.lookup(camera)
+            if next is .Some(_) {
+                let _ = a.waiting.remove(camera)
+                a.until.insert(camera.clone(), FOREVER)
+            }
+            next
+        } })
+    }
+    fn end(camera: str, now: i64) {
+        std.sync.Shared.with_mutex(all, { mut a => a.until.insert(camera.clone(), now + VIDEO_DELAY) })
+    }
+}
+
+fn add_move(a: i64, b: i64) -> i64 {
+    a + std.num.clamp(b, 0 - MAX_WAITING_MOVE - a, MAX_WAITING_MOVE - a)
+}

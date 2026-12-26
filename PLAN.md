@@ -72,7 +72,8 @@ Useful for most homes:
 - **Filters for what is found:** how sure the model has to be, and how big a thing is, for each camera.
 - **Things that stay,** like a parked car, which shouldn't be a new event each time.
 - **Decoding video on the graphics chip,** for less CPU use.
-- **Moving cameras** from the web client (ONVIF).
+- **Saved views** for cameras that turn, and going back to the main one by themselves. Dragging the live
+  video turns them already (ONVIF).
 - **Login,** and users who only see some cameras. Without it, whoever reaches Beacon sees everything.
 - **Health:** metrics for Prometheus, and what was used over time.
 

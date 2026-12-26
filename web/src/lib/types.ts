@@ -2,6 +2,8 @@
 export interface Camera {
   id: string;
   name: string;
+  /** Whether it can be turned. */
+  can_move: boolean;
 }
 
 /** `Motion` in `server/internal/motion/tracker.blood`. Times are milliseconds since 1970. */

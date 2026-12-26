@@ -20,8 +20,10 @@ fn parse_cameras(doc: toml.Value) -> Vec<beacon.cameras.Source> needs { std.sys.
         }
         let ignore_motion = parse_areas(entry, id)?
         let find = parse_find(entry)? ?? find_everywhere.clone()
+        let controls = parse_controls(entry, id)?
         sources.push(beacon.cameras.Source {
-            camera: beacon.cameras.Camera { id, name }, url, small_url, sound, ignore_motion, find,
+            camera: beacon.cameras.Camera { id, name, can_move: controls is .Some(_) },
+            url, small_url, sound, ignore_motion, find, controls,
         })
     }
     sources
@@ -33,6 +35,33 @@ fn parse_url(entry: toml.Value, name: str, id: str) -> Option<str> needs { std.s
     let url = entry.get_str(name) ?? ""
     if !url.starts_with("rtsp://") { fail Invalid { message: "the $name of $id has to start with rtsp://" } }
     .Some(fill_in(url)?)
+}
+
+/// Reads `onvif`, where the camera can be moved, and `onvif_turn`.
+fn parse_controls(entry: toml.Value, id: str) -> Option<beacon.onvif.Controls> needs { std.sys.Env } fails { Invalid } {
+    if entry.get("onvif") is .None { return .None }
+    let url = entry.get_str("onvif") ?? ""
+    let scheme = if url.starts_with("http://") { "http://" } else if url.starts_with("https://") { "https://" } else {
+        fail Invalid { message: "the onvif of $id has to start with http:// or https://" }
+    }
+    // Filled in, a user or password has no @ or : of its own.
+    let filled = fill_in(url)?
+    let parts = filled[scheme.len()..filled.len()].clone().split("@")
+    if parts.len() != 2 { fail Invalid { message: "the onvif of $id needs a user and password before its address" } }
+    let login = parts[0].split(":")
+    if login.len() != 2 { fail Invalid { message: "the onvif of $id needs a user and password before its address" } }
+    let host = parts[1].split("/")[0]
+    let (user, password) = ("", "")
+    try {
+        std.url.decode_component(login[0], mut user)?
+        std.url.decode_component(login[1], mut password)?
+    } catch { _ => fail Invalid { message: "the user or password in the onvif of $id has a % that isn't %25" } }
+    let (across, down) = (100i64, 100i64)
+    if entry.get("onvif_turn") is .Some(turn) {
+        across = (parse_whole(turn, "across", 10, 500)? ?? 100).to_i64()
+        down = (parse_whole(turn, "down", 10, 500)? ?? 100).to_i64()
+    }
+    .Some(beacon.onvif.Controls { address: "$scheme$host", user, password, across, down })
 }
 
 /// Reads `ignore_motion`, the areas where motion doesn't count.

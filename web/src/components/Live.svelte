@@ -1,11 +1,12 @@
 <script lang="ts">
   // A camera's live video. Its pictures show until the video starts, and whenever it can't.
-  import { playLive } from "../lib/live";
+  import { goToNewest, playLive } from "../lib/live";
   import { sound } from "../lib/sound.svelte";
   import type { Camera } from "../lib/types";
   import View from "./View.svelte";
 
-  let { camera }: { camera: Camera } = $props();
+  /** `isFrozen` keeps the frame that is shown, until it is false again. */
+  let { camera, isFrozen = false }: { camera: Camera; isFrozen?: boolean } = $props();
 
   let video: HTMLVideoElement;
   let playing = $state(false);
@@ -20,10 +21,15 @@
     return () => stop.abort();
   });
 
+  $effect(() => {
+    if (isFrozen) video.pause();
+    else if (playing) goToNewest(video);
+  });
+
   async function keepPlaying(url: string, signal: AbortSignal) {
     while (!signal.aborted) {
       try {
-        await playLive(video, url, signal);
+        await playLive(video, url, signal, () => isFrozen);
       } catch (error) {
         if (!signal.aborted) console.info("live video stopped, trying again:", error);
       }

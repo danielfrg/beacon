@@ -1,45 +1,46 @@
-# The cameras Beacon watches. Copy this file to beacon.toml.
+# Beacon config
 #
-# {NAME} in a url is replaced with the environment variable NAME, so passwords can stay out of this
-# file. `just dev` reads variables from a .env file.
+# URL values support variable replacing such as: {NAME} is replaced with the environment variable NAME.
+# `just dev` reads variables from a .env file.
 
 [[cameras]]
-id = "front_door"      # letters, digits, - and _: names the camera in URLs
+id = "front_door"
 name = "Front door"
-url = "rtsp://{BEACON_CAMERA_USER}:{BEACON_CAMERA_PASSWORD}@192.0.2.10:554/stream"
+url = "rtsp://{BEACON_CAMERA_USER}:{BEACON_CAMERA_PASSWORD}@192.168.1.100:554/stream"
 # Optional: the camera's second, smaller stream. Motion is looked for in it, for much less work.
-small_url = "rtsp://{BEACON_CAMERA_USER}:{BEACON_CAMERA_PASSWORD}@192.0.2.10:554/small"
-# Optional: leaves its sound out, live and in recordings. Also needed when the sound isn't AAC, the
-# only kind that works, as the video doesn't start then.
+small_url = "rtsp://{BEACON_CAMERA_USER}:{BEACON_CAMERA_PASSWORD}@192.168.1.100:554/small"
+# Optional: leaves its sound out
 sound = false
 # Optional: where motion doesn't count, in percent of the picture, like a clock the camera draws.
 ignore_motion = [{ left = 65, top = 0, right = 100, bottom = 10 }]
 # Optional: for a camera that can turn, by dragging its live video. Where it speaks ONVIF, often port 80 or 8000.
-onvif = "http://{BEACON_CAMERA_USER}:{BEACON_CAMERA_PASSWORD}@192.0.2.10:80"
-# Optional: how far to tell it to go for a whole picture, in percent. When it doesn't get as far as the video
-# was dragged, make these bigger, and smaller when it goes too far.
+onvif = "http://{BEACON_CAMERA_USER}:{BEACON_CAMERA_PASSWORD}@192.168.1.10:80"
+# Optional: how far to tell it to go for a whole picture, in percent.
 onvif_turn = { across = 125, down = 155 }
 
 [[cameras]]
 id = "garden"
 name = "Garden"
 url = "rtsp://{BEACON_CAMERA_USER}:{BEACON_CAMERA_PASSWORD}@192.0.2.11:554/stream"
-recordings = { keep_days = 3, max_gb = 50 }  # optional, any of them: limits for this camera only
-find = ["person", "car"]                     # optional: what the detector looks for here
+# Optional: Settings for recordings and detections for this camera only.
+recordings = { keep_days = 3, max_gb = 50 }
+find = ["person", "car"]
 
-# Records every camera, all the time, and looks for motion. Without this section nothing is recorded. A camera can easily
-# fill 40 GB a day, so recordings are deleted when they are too old, and the oldest ones when they take
-# too much space. Those with events go last, but are cut down to half of max_gb when it is passed.
+# Recording settings: Without this section nothing is recorded.
+# A camera can easily fill 40 GB a day, so recordings are deleted when they are too old,
+# and the oldest ones when they take too much space.
+# Those with events go last, but are cut down to half of max_gb when it is passed.
 # Recordings are checked every minute, so they can take a little more for a moment.
+# Default settings all cameras.
 [recordings]
-dir = "~/Movies/beacon"  # a folder for each camera is made here
+dir = "~/Downloads/beacon"  # a folder for each camera is made here
 keep_days = 7            # for cameras without their own
 keep_event_days = 30     # optional: the same, for video with an event, like someone who came by
 max_gb = 200             # optional: for all cameras together
 free_percent = 20        # past a max_gb, deletes until this much of it is free: here, down to 160 GB
 
-# Finds out what moves, and keeps each visit as an event next to the recordings, so it needs them. Without this section
-# Beacon only knows that something does. Needs the detector: `just detector` builds it.
+# Detector settings
+# Finds out what moves, and keeps each visit as an event next to the recordings.
 #
 # The model and its labels are https:// links, which are downloaded once, or files. This one is small,
 # and works without special hardware. Others have to be .tflite files of the SSD family.

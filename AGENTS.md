@@ -1,18 +1,16 @@
 # Agent instructions
 
 Beacon is a NVR server and app written in Blood.
+Plus a client iOS app.
 
-It is at the very beginning: the server reads pictures from the cameras in `beacon.toml`
-(see `beacon.example.toml`) with `ffmpeg`, about one a second, and
-passes their live video on while somebody watches. With `[recordings]` in that file it also records
-them, a file for each minute, which the history page plays back, and keeps when something moved. With
-`[detector]` it keeps each visit of a person or animal as an event. See [PLAN.md](PLAN.md) for what comes next.
+It uses the Blood programming language, if you dont have it you can set it up
+by following these instructions: https://github.com/anomalyco/blood and read its skill.
 
 Designed to replace Frigate which souce can be found in `~/code/frigate`.
 
 ## Server structure
 
-Laravel-like. In `server/`:
+A Laravel-like structure in `server/`:
 
 - `main.blood`: starts the app, nothing else
 - `bootstrap/`: puts settings, services and routes together
@@ -61,9 +59,9 @@ The `Dockerfile` builds everything on Linux, and its `test` stage runs the tests
 `.github/workflows/image.yml` does both, checks the image with `scripts/container-smoke.sh` and publishes
 it from `main`.
 
-## Memory
+## Resources
 
-Low memory use is a goal. Everything kept in memory has a limit, no matter how long Beacon runs, how
+One of the goals is to keep low memory and CPU usage. Everything kept in memory has a limit, no matter how long Beacon runs, how
 many people watch or what a camera sends. Measure `ffmpeg` too: it uses more than Beacon.
 
 ## Web client structure

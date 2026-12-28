@@ -1,6 +1,7 @@
 <script lang="ts">
   // Time from top (newest) to bottom. The line stays where it is and time moves below it, by
-  // dragging, scrolling or with the arrow keys. A click goes to that moment.
+  // dragging, scrolling or with the arrow keys. A click goes to that moment, and one on a name to when that
+  // visit started.
   import { join, MAX_DOWNLOAD, type Span } from "../lib/recordings";
   import { formatDay, formatShortTime, formatTime } from "../lib/time";
   import type { Activity, CameraEvent } from "../lib/types";
@@ -12,10 +13,12 @@
     motion,
     activity,
     events,
+    visit,
     selection = $bindable(),
     scale,
     onscrub,
     onscrubend,
+    onvisit,
     onzoom,
   }: {
     at: number;
@@ -27,6 +30,8 @@
     activity: Activity[];
     /** Visits of people and animals, oldest first. */
     events: CameraEvent[];
+    /** The one that was chosen, to highlight it. */
+    visit?: Span;
     /** What is chosen to be downloaded. Its ends can be dragged. */
     selection?: Span;
     /** Milliseconds in a pixel. */
@@ -34,6 +39,7 @@
     /** While moving, with where it is now. */
     onscrub: (at: number) => void;
     onscrubend: (at: number) => void;
+    onvisit: (visit: Span) => void;
     /** Pinching, with how many times more should fit. */
     onzoom: (factor: number) => void;
   } = $props();
@@ -112,11 +118,13 @@
     join(seen, (NAME + 4) * scale)
       .filter((group) => group.end > bottom && group.start < top)
       .map(({ start, end }) => {
-        const labels = new Set<string>();
-        for (const event of events) if (event.start >= start && event.start <= end) labels.add(event.label);
+        const inside = events.filter((event) => event.start >= start && event.start <= end);
+        const labels = new Set(inside.map((event) => event.label));
+        // The first one, together with who else was there meanwhile.
+        const visit = join(inside, 0)[0]!;
         // At the newest end, or as close to it as there is to see, below the word "Live".
         const from = Math.max(y(end), y(now) + 14, Math.min(FADE, y(start) - NAME));
-        return { start, from, text: [...labels].join(", ") };
+        return { start, end, from, visit, text: [...labels].join(", ") };
       }),
   );
 
@@ -141,13 +149,14 @@
 
   const clamp = (time: number) => Math.min(now, Math.max(oldest, time));
 
-  let drag: { y: number; at: number; moved: boolean } | undefined;
+  let drag: { y: number; at: number; moved: boolean; visit?: Span } | undefined;
   let hover = $state<number>();
 
-  function down(event: PointerEvent & { currentTarget: HTMLElement }) {
+  /** With `visit` when it is on a name. */
+  function down(event: PointerEvent & { currentTarget: HTMLElement }, visit?: Span) {
     if (event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag = { y: event.clientY, at, moved: false };
+    drag = { y: event.clientY, at, moved: false, visit };
   }
 
   function move(event: PointerEvent & { currentTarget: HTMLElement }) {
@@ -163,8 +172,15 @@
   function up(event: PointerEvent & { currentTarget: HTMLElement }) {
     if (!drag) return;
     const clicked = event.clientY - event.currentTarget.getBoundingClientRect().top;
-    onscrubend(drag.moved ? at : clamp(at + (line - clicked) * scale));
+    if (drag.visit && !drag.moved && event.type === "pointerup") onvisit(drag.visit);
+    else onscrubend(drag.moved ? at : clamp(at + (line - clicked) * scale));
     drag = undefined;
+  }
+
+  /** The visit whose name was pressed. */
+  function visitAt(target: EventTarget | null): Span | undefined {
+    const start = target instanceof HTMLElement && target.dataset.visit;
+    return start ? names.find((name) => name.start === Number(start))?.visit : undefined;
   }
 
   type End = "start" | "end";
@@ -237,7 +253,7 @@
   aria-valuenow={at}
   aria-valuetext={`${formatDay(at)}, ${formatTime(at)}`}
   bind:clientHeight={height}
-  onpointerdown={down}
+  onpointerdown={(event) => down(event, visitAt(event.target))}
   onpointermove={move}
   onpointerup={up}
   onpointercancel={up}
@@ -268,6 +284,16 @@
     ></div>
   {/each}
 
+  {#if visit}
+    {#each place([visit]) as span (span.start)}
+      <div
+        class="visit"
+        style:translate={`0 ${span.from}px`}
+        style:height={`${span.height}px`}
+      ></div>
+    {/each}
+  {/if}
+
   <svg class="bars" width={BAR} {height} aria-hidden="true"><path d={bars} /></svg>
 
   {#each place(seen) as span (span.start)}
@@ -278,7 +304,18 @@
     ></div>
   {/each}
   {#each names as name (name.start)}
-    <div class="name" style:translate={`0 ${name.from}px`} style:height={`${NAME}px`}>{name.text}</div>
+    <!-- The timeline takes the pointer, so that it can be dragged from here too. -->
+    <button
+      type="button"
+      class={["name", { chosen: visit && visit.start >= name.start && visit.start <= name.end }]}
+      data-visit={name.start}
+      title="Go to when it started"
+      style:translate={`0 ${name.from}px`}
+      style:height={`${NAME}px`}
+      onclick={(event) => event.detail === 0 && onvisit(name.visit)}
+    >
+      {name.text}
+    </button>
   {/each}
 
   {#if selection}
@@ -434,13 +471,41 @@
     max-width: calc(100% - var(--ruler) - 1.5rem - 56px);
     overflow: hidden;
     padding: 0 0.4rem;
+    border: 0;
     border-radius: 0 var(--radius) var(--radius) 0;
     background: var(--seen);
     color: var(--on-seen);
+    font: inherit;
     font-weight: 640;
     line-height: 20px;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .timeline > .name {
+    pointer-events: auto;
+    cursor: pointer;
+  }
+
+  .name:hover {
+    background: color-mix(in oklab, var(--seen), var(--text) 20%);
+  }
+
+  .name.chosen {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .name:focus-visible {
+    outline-offset: -2px;
+    outline-color: var(--text);
+  }
+
+  /* From when it started until it ended, across the timeline. */
+  .visit {
+    left: 0;
+    width: 100%;
+    background: color-mix(in oklab, var(--accent) 22%, transparent);
   }
 
   .name::first-letter {

@@ -42,6 +42,8 @@
   let speed = $state<(typeof speeds)[number]>("1×");
   let zoom = $state(55);
 
+  /** The visit that was chosen on the timeline, until going somewhere else. */
+  let visit = $state.raw<Span>();
   /** What is chosen to be downloaded. */
   let selection = $state<Span>();
 
@@ -95,6 +97,7 @@
     complete = new Map();
     activity = [];
     events = [];
+    visit = undefined;
     selection = undefined;
   });
 
@@ -159,6 +162,7 @@
   /** Goes to the same time on another day, or as close to it as there are recordings that day. */
   function goToDay(day: string) {
     const time = onDay(at, day);
+    visit = undefined;
     goTo(nearestOnDay(spans, time) ?? time);
   }
 
@@ -166,6 +170,7 @@
   let scrubbing = $state(false);
 
   function scrub(time: number) {
+    visit = undefined;
     if (!scrubbing) {
       wasPlaying = playing;
       scrubbing = true;
@@ -175,9 +180,16 @@
   }
 
   function scrubEnd(time: number) {
+    visit = undefined;
     if (scrubbing) playing = wasPlaying;
     scrubbing = false;
     goTo(time);
+  }
+
+  function goToVisit(chosen: Span) {
+    goTo(chosen.start);
+    visit = chosen;
+    playing = true;
   }
 
   const isAnyRecorded = $derived(
@@ -245,10 +257,12 @@
             {motion}
             {activity}
             {events}
+            {visit}
             bind:selection
             {scale}
             onscrub={scrub}
             onscrubend={scrubEnd}
+            onvisit={goToVisit}
             onzoom={zoomBy}
           />
           <Link class="to-live" href={path} aria-label="Go to live" title="Go to live">

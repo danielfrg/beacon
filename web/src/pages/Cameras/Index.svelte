@@ -137,21 +137,19 @@
     {/if}
   {/snippet}
 
-  <div class="page" style:--cameras={cameras.length}>
+  <div class="page">
     <div class="top">
       {#if cameras.length === 0}
         <p class="empty">There are no cameras yet. They are in Beacon’s configuration file.</p>
       {:else}
-        {#snippet tile(camera: Camera)}
-          <Tile {camera} {at} {now} {playing} clips={clips[camera.id] ?? []} event={last.get(camera.id)} />
-        {/snippet}
-        <div class="main">{@render tile(cameras[0]!)}</div>
-        <aside>
-          {#if cameras.length > 1}
-            <div class={["others", { many: cameras.length > 3 }]}>
-              {#each cameras.slice(1) as camera (camera.id)}{@render tile(camera)}{/each}
+        <div class={["wall", { few: cameras.length <= 4, single: cameras.length === 1 }]}>
+          {#each cameras as camera, i (camera.id)}
+            <div class={{ main: i === 0 }}>
+              <Tile {camera} {at} {now} {playing} clips={clips[camera.id] ?? []} event={last.get(camera.id)} />
             </div>
-          {/if}
+          {/each}
+        </div>
+        <aside aria-label="Latest events">
           <div class="title">
             <h2>Events</h2>
             <Link href="/events">All events</Link>
@@ -187,38 +185,45 @@
     height: 100%;
   }
 
-  /* The main camera is as large as the window lets it, above the timeline and with room for the others next to it. */
   .top {
-    --lanes: calc(22px + 1.25rem + 1px + var(--cameras) * 16px);
-    --height: calc(100dvh - var(--header) - var(--lanes) - 2 * var(--edge));
-    display: grid;
-    grid-template-columns: min(var(--height) * 16 / 9, 100% - 16.75rem) minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+    display: flex;
     gap: 0.75rem;
     padding: var(--edge);
+    container-type: size;
   }
 
-  aside {
-    display: flex;
-    flex-direction: column;
+  /* It grows first, up to its largest width, and the events get the rest. */
+  .wall {
+    flex: 999 1 0;
     min-width: 0;
-    /* As high as the main camera, however much is in it. */
-    contain: size;
-    contain-intrinsic-size: none;
-  }
-
-  .others {
-    flex: none;
     display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-content: start;
     gap: 0.5rem;
     overflow-y: auto;
-    max-height: 65%;
-    margin: -2px -2px 0.5rem;
-    /* Room for the outlines. */
-    padding: 2px;
+    /* So wide that the main one fits: two thirds of the width, and 16 by 9. */
+    max-width: calc((100cqh - 2 * var(--edge)) * 16 / 9 * 1.5);
   }
 
-  .many {
-    grid-template-columns: 1fr 1fr;
+  .main {
+    grid-column: span 2;
+    grid-row: span 2;
+  }
+
+  /* The others fit in one row, so the main one gets all of the width above them. */
+  .few {
+    max-width: calc((100cqh - 2 * var(--edge) - 0.5rem) * 16 / 9 * 0.75);
+  }
+
+  .few .main {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+
+  .wall.single {
+    max-width: calc((100cqh - 2 * var(--edge)) * 16 / 9);
   }
 
   h1 {
@@ -241,6 +246,14 @@
     font-family: var(--mono);
     font-size: 0.75rem;
     white-space: nowrap;
+  }
+
+  /* All of the width that the cameras leave. */
+  aside {
+    flex: 1 0 16.5rem;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
   }
 
   .title {
@@ -266,8 +279,9 @@
 
   ul {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
     align-content: start;
+    column-gap: 0.75rem;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
@@ -334,50 +348,30 @@
     font-size: 0.875rem;
   }
 
-  /* In a window that is higher than wide, the others are below the main one. */
-  @media (max-aspect-ratio: 5 / 4) {
-    .top {
-      flex: 1;
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto minmax(0, 1fr);
-      min-height: 0;
-    }
-
-    .others {
-      grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-    }
-
-    .page :global(section) {
-      flex: none;
-    }
-  }
-
   @media (max-width: 52rem) {
     .top {
-      flex: 1;
       display: block;
-      min-height: 0;
       overflow-y: auto;
+      container-type: normal;
+    }
+
+    .wall,
+    .wall.few {
+      grid-template-columns: minmax(0, 1fr);
+      overflow: visible;
+      max-width: none;
+    }
+
+    .wall .main {
+      grid-area: auto;
     }
 
     aside {
-      contain: none;
-    }
-
-    .others {
-      grid-template-columns: minmax(0, 1fr);
-      max-height: none;
-      margin: 0.5rem 0 1rem;
-      padding: 0;
-      overflow: visible;
+      margin-top: 1rem;
     }
 
     ul {
       overflow: visible;
-    }
-
-    .page :global(section) {
-      flex: none;
     }
 
     /* The timeline says it too. */

@@ -93,15 +93,6 @@
     background: var(--screen);
   }
 
-  article:hover {
-    outline: 1px solid var(--muted);
-  }
-
-  .there,
-  .there:hover {
-    outline: 2px solid var(--seen);
-  }
-
   article:fullscreen {
     display: grid;
     align-items: center;
@@ -141,6 +132,8 @@
     display: flex;
     align-items: center;
     gap: 0.35rem;
+    /* As high as the button, so that nothing moves when that one appears. */
+    min-height: 1.75rem;
   }
 
   .corner button {

@@ -151,9 +151,7 @@
 </section>
 
 <style>
-  /* Where there is room, the lanes are taller. */
   section {
-    flex: 1;
     display: flex;
     gap: 0.75rem;
     padding: 0.5rem var(--edge) 0.75rem;
@@ -172,10 +170,6 @@
   }
 
   .names div {
-    flex: 1;
-    align-content: center;
-    min-height: 16px;
-    max-height: 4rem;
     line-height: 16px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -224,10 +218,7 @@
 
   svg {
     display: block;
-    flex: 1;
     width: 100%;
-    min-height: 10px;
-    max-height: calc(4rem - 6px);
     margin: 3px 0;
     border-radius: 3px;
     background: var(--recorded-track);

@@ -36,6 +36,9 @@ line counts. What can be turned off in the web client is in `services/switches.b
 What Beacon has to say goes to `services/logs.blood`, which prints it and keeps it for the settings page.
 Never put a camera's address in it, or anything else that can have a password.
 
+The first camera is the main one, that clients show large: `main = true` in `beacon.toml` puts one there.
+A camera that sends nothing keeps its last picture in `services/pictures.blood`, with the time it is from.
+
 Cameras with `onvif` in `beacon.toml` can be turned: clients ask in parts of the picture, moves wait in
 `services/moves.blood`, and `workers/moves.blood` sends them to the camera with `internal/onvif/`. Cameras don't
 say when they are there and their video comes seconds later, so both are estimates. Meanwhile motion isn't looked for.
@@ -71,6 +74,11 @@ Svelte 5, Inertia and TypeScript. In `web/src/`:
 - `pages/`: one component per page, named by the handlers (`Cameras/Index`)
 - `components/`: what pages share
 - `lib/`: helpers, and `types.ts`, which mirrors the Blood structs the pages are given
+
+A camera has one page, live and for its recordings. Its timeline is `Across.svelte`, and `Timeline.svelte` on phones.
+Keys do the same on every page: a page gives `Layout.svelte` its `actions`, and `lib/keys.ts` has the list of them,
+which the settings show. "Go to…" is `Palette.svelte`, and `lib/goto.ts` finds what was typed.
+Where there is no picture, the last one is shown in black and white with its time, never an empty box.
 
 It has its own look: `@ui-sdk/svelte` for behavior and our own CSS, without the shared design system.
 The colors are in `app.css`, each with a value for light and for dark: use those, and look at both. Read `web/node_modules/@ui-sdk/svelte/docs/llms.txt` before using ui-sdk.

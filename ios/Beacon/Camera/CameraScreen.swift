@@ -28,6 +28,7 @@ private struct CameraContent: View {
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.verticalSizeClass) private var heightClass
     @Environment(CamerasModel.self) private var cameras
+    @Environment(EventsStore.self) private var events
 
     @State private var model: CameraModel
     @State private var showsOverlay = true
@@ -105,6 +106,7 @@ private struct CameraContent: View {
         VideoStage(model: model, poster: LatestPictures.shared[model.camera]) {
             withAnimation { showsOverlay.toggle() }
         }
+        .overlay { if let gone { Gone(since: gone.since, isLarge: true) } }
         .overlay { message }
         .overlay(alignment: .topLeading) { if !fillsScreen { badge.padding(10) } }
         .overlay(alignment: .bottomTrailing) {
@@ -131,9 +133,16 @@ private struct CameraContent: View {
         .overlay { if fillsScreen, showsOverlay { fullScreenControls.transition(.opacity) } }
     }
 
+    private var gone: NoPicture? {
+        if model.mode == .live {
+            return model.live.isGone ? NoPicture(since: LatestPictures.shared.time(of: model.camera)) : nil
+        }
+        return model.gone
+    }
+
     @ViewBuilder private var message: some View {
-        if model.mode == .live, let problem = model.live.problem {
-            Text(problem).modifier(Notice())
+        if gone != nil {
+            EmptyView()
         } else if model.mode == .history, let problem = model.recording.problem {
             Text(problem).modifier(Notice())
         } else if model.mode == .history, case .failed(let problem) = model.history.state {
@@ -201,6 +210,7 @@ private struct CameraContent: View {
     private var panel: some View {
         VStack(spacing: 0) {
             Transport(model: model).padding(.horizontal, 12).padding(.vertical, 6)
+            latest
             Divider()
             if model.history.state == .ready, model.history.clips.isEmpty {
                 ContentUnavailableView("Nothing recorded yet", systemImage: "film",
@@ -211,6 +221,41 @@ private struct CameraContent: View {
                     .overlay { if model.history.state == .loading { ProgressView() } }
                     .ignoresSafeArea(edges: .bottom)
             }
+        }
+    }
+
+    /// Who was there last. The timeline below has them all.
+    @ViewBuilder private var latest: some View {
+        let visits = events.events.lazy.filter { $0.camera == model.camera.id && $0.hasVideo }.prefix(20)
+        if !visits.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 10) {
+                    ForEach(Array(visits), id: \.key) { event in
+                        Button { model.go(to: event) } label: {
+                            VStack(alignment: .leading, spacing: 3) {
+                                EventPicture(event: event, api: model.api)
+                                    .frame(width: 104, height: 58)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                HStack(spacing: 4) {
+                                    Text(event.name).fontWeight(.semibold)
+                                    Text(event.isNow() ? "Now" : Format.shortTime(event.start)).foregroundStyle(.secondary)
+                                }
+                                .font(.caption2.monospacedDigit()).lineLimit(1)
+                            }
+                            .frame(width: 104, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityLabel("\(event.name), \(Format.day(event.start)), \(Format.shortTime(event.start))")
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+            .frame(height: 78)
+            .padding(.bottom, 8)
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
         }
     }
 

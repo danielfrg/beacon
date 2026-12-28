@@ -95,11 +95,22 @@ test "clips are the finished recordings, with their times" {
     assert finished(move all, std.time.Timestamp { ns: monday.ns + 3 * minute }) == [a, b]
 }
 
+test "older recordings aren't looked at when only newer ones are asked for" {
+    provide { std.sys.MemFs, std.sys.Clock.Live } {
+        prepare(limits(36_500, .None, 0), "porch")?
+        for file in [MONDAY, TUESDAY] { std.sys.write_text("/rec/porch/$file", "video")? }
+        let start = std.time.parse_rfc3339("2026-01-05T10:00:00Z")?.ns / 1_000_000
+        assert list_camera("/rec", "porch", 0)?.len() == 2
+        assert list_camera("/rec", "porch", start + 30_000)?.len() == 2
+        assert list_camera("/rec", "porch", start + 90_000)?.map({ r => r.file.clone() }) == [TUESDAY]
+    }
+}
+
 test "motion is kept for each day, as long as the recordings" {
     provide { std.sys.MemFs, std.sys.Clock.Live } {
         let settings = limits(36_500, .None, 0)
         prepare(settings, "porch")?
-        assert motion(settings, "porch")? == []
+        assert motion(settings, "porch", 0)? == []
         let monday = std.time.parse_rfc3339("2026-01-05T10:00:00Z")?.ns / 1_000_000
         let a = beacon.motion.Motion { start: monday + 1000, end: monday + 2000 }
         let b = beacon.motion.Motion { start: monday + 5000, end: monday + 9000 }
@@ -108,9 +119,11 @@ test "motion is kept for each day, as long as the recordings" {
         std.sys.write_text("/rec/porch/2026-01-06.motion", "${std.sys.Fs.read_text("/rec/porch/2026-01-06.motion")?}17")?
 
         // Without a recording there is nothing to look at.
-        assert motion(settings, "porch")? == []
+        assert motion(settings, "porch", 0)? == []
         std.sys.write_text("/rec/porch/$MONDAY", "video")?
-        assert motion(settings, "porch")? == [a, b]
+        assert motion(settings, "porch", 0)? == [a, b]
+        assert motion(settings, "porch", a.end)? == [b]
+        assert motion(settings, "porch", b.end + 2 * DAY)? == []
 
         clean(settings)?
         assert std.sys.Fs.exists("/rec/porch/2026-01-05.motion")?
@@ -118,7 +131,7 @@ test "motion is kept for each day, as long as the recordings" {
         std.sys.write_text("/rec/porch/$TUESDAY", "video")?
         clean(settings)?
         assert !std.sys.Fs.exists("/rec/porch/2026-01-05.motion")?
-        assert motion(settings, "porch")? == [tuesday]
+        assert motion(settings, "porch", 0)? == [tuesday]
     }
 }
 

@@ -107,6 +107,12 @@ final class CameraModel {
     /// The days in UTC around the moment, however tall the timeline is.
     var days: [String] { UTCDay.between(at - 1500 * scale, min(now, at + 200 * scale)) }
 
+    /// Set where nothing was recorded.
+    var gone: NoPicture? {
+        guard mode == .history, history.state == .ready, history.clips.isGap(at) else { return nil }
+        return NoPicture(since: history.clips.before(at)?.end)
+    }
+
     // MARK: moving
 
     /// Goes to a moment, or to the closest one after it that was recorded. After the last one, that is live.
@@ -135,7 +141,11 @@ final class CameraModel {
         go(to: min(at, newest) + length)
     }
 
-    func togglePlaying() { recording.setPlaying(!recording.isPlaying) }
+    func togglePlaying() {
+        // Where nothing was recorded, it goes on with what comes after.
+        if gone != nil { return go(to: at) }
+        recording.setPlaying(!recording.isPlaying)
+    }
 
     func scrub(_ time: Milliseconds) {
         if !isScrubbing {
@@ -150,13 +160,14 @@ final class CameraModel {
         recording.seek(to: time, isExact: false)
     }
 
+    /// Where nothing was recorded, it stays there.
     func scrubEnd(_ time: Milliseconds) {
         isScrubbing = false
-        guard let found = history.clips.nearest(to: time) else { return goLive() }
+        guard time <= newest else { return goLive() }
         enterHistory()
-        at = found
-        recording.setPlaying(wasPlaying)
-        recording.seek(to: found)
+        at = time
+        recording.setPlaying(wasPlaying && !history.clips.isGap(time))
+        recording.seek(to: time)
     }
 
     private func enterHistory() {

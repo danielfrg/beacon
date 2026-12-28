@@ -11,3 +11,12 @@ pub fn picture(id: str) -> http.Response needs { beacon.services.Pictures } fail
         .with_content_type("image/jpeg")
         .with_header("Cache-Control", "no-store")
 }
+
+/// The last picture of a camera that isn't sending any, and when it is from.
+pub fn last_picture(id: str) -> http.Response needs { beacon.services.Pictures } fails { std.NotFound } {
+    let last = beacon.services.Pictures.last(id)?
+    http.Response.bytes(200, last.jpeg)
+        .with_content_type("image/jpeg")
+        .with_header("Beacon-Time", "${last.time}")
+        .with_header("Cache-Control", "no-store")
+}

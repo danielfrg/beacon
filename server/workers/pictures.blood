@@ -15,11 +15,11 @@ pub fn watch(source: beacon.cameras.Source)
                 beacon.services.Pictures.put(id, move picture)
                 beacon.services.Switches.of(id).on
             })?
-            beacon.services.Pictures.remove(id)
+            beacon.services.Pictures.stop(id)
             continue
         } catch {
             beacon.ffmpeg.Stopped { reason } => {
-                beacon.services.Pictures.remove(id)
+                beacon.services.Pictures.stop(id)
                 if std.tasks.scope_cancelled() { return }
                 beacon.services.Logs.add("$id: $reason")
             }

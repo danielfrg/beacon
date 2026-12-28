@@ -10,12 +10,23 @@ export interface Span {
 /** Clips closer than this follow each other: cameras take a moment between two. */
 const SEAM = 3000;
 
-export const loadClips = (camera: string, signal: AbortSignal) =>
-  load<Clip[]>(camera, "recordings", signal);
+/** Only the ones that end after `since`, and start before `until`. */
+export const loadClips = (camera: string, signal: AbortSignal, since = 0, until?: number) =>
+  load<Clip[]>(
+    camera,
+    `recordings?since=${Math.max(0, Math.floor(since))}${until ? `&until=${Math.ceil(until)}` : ""}`,
+    signal,
+  );
 
-/** When something moved. */
-export const loadMotion = (camera: string, signal: AbortSignal) =>
-  load<Motion[]>(camera, "motion", signal);
+/** When something moved, if it ended after `since`. */
+export const loadMotion = (camera: string, signal: AbortSignal, since = 0) =>
+  load<Motion[]>(camera, `motion?since=${Math.max(0, Math.floor(since))}`, signal);
+
+/** `known`, with everything that ends after `since` as it is in `fresh`. */
+export const renew = <T extends Span>(known: T[], fresh: T[], since: number): T[] => [
+  ...known.filter((span) => span.end <= since),
+  ...fresh.filter((span) => span.end > since),
+];
 
 /** How much moved on one of the days `daysBetween` gives. */
 export const loadActivity = (camera: string, day: string, signal: AbortSignal) =>
@@ -70,6 +81,9 @@ export function clipAt(clips: Clip[], at: number): Clip | undefined {
   return clip && at < clip.end ? clip : undefined;
 }
 
+/** The last clip that ends before `at`. */
+export const clipBefore = (clips: Clip[], at: number) => clips.findLast((clip) => clip.end <= at);
+
 /** Like `clipAt`, but the short seam after a clip still belongs to it. */
 export const clipNear = (clips: Clip[], at: number) =>
   clipAt(clips, at) ?? clipAt(clips, at - SEAM);
@@ -105,15 +119,6 @@ export function nearestOnDay(spans: Span[], at: number): number | undefined {
   return best;
 }
 
-/** `at`, or the closest moment after it that was recorded, or else the end of the last clip. */
-export function nearest(clips: Clip[], at: number): number | undefined {
-  if (clipAt(clips, at)) return at;
-  const next = clips.find((clip) => clip.start > at);
-  if (next) return next.start;
-  const last = clips.at(-1);
-  return last && Math.max(last.start, last.end - 5000);
-}
-
 /** The clips as the stretches they make together. */
 export const spansOf = (clips: Clip[]) => join(clips, SEAM);
 
@@ -126,4 +131,27 @@ export function join(parts: Span[], gap: number): Span[] {
     else spans.push({ start, end });
   }
   return spans;
+}
+
+/** The amount with the largest bar: a tenth of the picture. */
+const FULL = 1000;
+/** Activity is known for each ten seconds. */
+const STEP = 10_000;
+
+/** A bar for each ten seconds in which something moved, or for more of them when they would be narrower than
+ * three pixels: then the largest counts. `part` is from 0 to 1. */
+export function barsOf(activity: Activity[], from: number, to: number, scale: number) {
+  const step = Math.max(1, Math.ceil((3 * scale) / STEP)) * STEP;
+  const largest = new Map<number, number>();
+  for (const { time, amount } of activity) {
+    if (time < from - step || time > to) continue;
+    const start = Math.floor(time / step) * step;
+    largest.set(start, Math.max(amount, largest.get(start) ?? 0));
+  }
+  // By the root, or a person far away would be too small to see next to a car.
+  return [...largest].map(([start, amount]) => ({
+    start,
+    end: start + step,
+    part: Math.min(1, Math.sqrt(amount / FULL)),
+  }));
 }

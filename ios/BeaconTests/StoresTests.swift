@@ -68,11 +68,13 @@ final class StoresTests: XCTestCase {
 final class CameraModelTests: XCTestCase {
     private let camera = Camera(id: "front", name: "Front")
 
-    private func model(at: Milliseconds? = nil) async -> CameraModel {
+    private nonisolated static let clips = #"[{"file":"a.mp4","start":0,"end":60000},{"file":"b.mp4","start":60000,"end":120000}]"#
+
+    private func model(at: Milliseconds? = nil, clips: String = clips) async -> CameraModel {
         StubURLProtocol.handler = { request in
             let path = request.url!.path()
             if path.hasSuffix("/recordings") {
-                return (200, Data(#"[{"file":"a.mp4","start":0,"end":60000},{"file":"b.mp4","start":60000,"end":120000}]"#.utf8))
+                return (200, Data(clips.utf8))
             }
             return path.hasSuffix("/motion") ? (200, Data("[]".utf8)) : (404, Data())
         }
@@ -124,6 +126,20 @@ final class CameraModelTests: XCTestCase {
         model.scrub(150_000)
         model.scrubEnd(150_000)
         XCTAssertEqual(model.mode, .live, "after the last recording")
+        model.close()
+    }
+
+    func testAGapShowsSinceWhenThereIsNoPicture() async {
+        let model = await model(clips: #"[{"file":"a.mp4","start":0,"end":60000},{"file":"b.mp4","start":100000,"end":160000}]"#)
+        model.scrub(80_000)
+        model.scrubEnd(80_000)
+        XCTAssertEqual(model.mode, .history)
+        XCTAssertEqual(model.at, 80_000, "it stays there")
+        XCTAssertEqual(model.gone, NoPicture(since: 60_000))
+        XCTAssertFalse(model.recording.isPlaying)
+        model.togglePlaying()
+        XCTAssertEqual(model.at, 100_000, "and goes on with what comes after")
+        XCTAssertNil(model.gone)
         model.close()
     }
 

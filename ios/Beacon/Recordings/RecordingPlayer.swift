@@ -28,6 +28,8 @@ final class RecordingPlayer {
     /// Whether there is a picture of the moment to see.
     private(set) var isReady = false
     private(set) var isSeeking = false
+    /// Whether nothing was recorded there. Then it shows the last picture from before.
+    private(set) var isGap = false
     private(set) var problem: String?
     private(set) var isPlaying = false
     var speed: Float = 1 { didSet { if isPlaying, !isSeeking { play() } } }
@@ -84,6 +86,7 @@ final class RecordingPlayer {
         isPlaying = false
         isReady = false
         isSeeking = false
+        isGap = false
         problem = nil
     }
 
@@ -111,7 +114,8 @@ final class RecordingPlayer {
     }
 
     private func show(_ time: Milliseconds, isExact: Bool) async {
-        guard let clip = clips.at(time) else {
+        isGap = clips.isGap(time)
+        guard let clip = clips.at(time) ?? clips.before(time) else {
             problem = "Nothing was recorded here"
             screens[shown].player.pause()
             return
@@ -125,7 +129,7 @@ final class RecordingPlayer {
             guard item.status == .readyToPlay else { throw BeaconError.invalidResponse }
 
             let last = max(0, item.duration.seconds - 0.1)
-            let target = CMTime(seconds: min((time - clip.start) / 1000, last), preferredTimescale: 90_000)
+            let target = CMTime(seconds: isGap ? last : min((time - clip.start) / 1000, last), preferredTimescale: 90_000)
             let tolerance = isExact ? CMTime.zero : CMTime(seconds: 2, preferredTimescale: 1)
             if screen.player.currentTime() != target {
                 _ = await screen.player.seek(to: target, toleranceBefore: tolerance, toleranceAfter: tolerance)
@@ -175,7 +179,7 @@ final class RecordingPlayer {
     private var next: Clip? { screens[shown].clip.flatMap { clips.after($0.start) } }
 
     private func play() {
-        guard problem == nil, screens[shown].clip != nil else { return }
+        guard problem == nil, !isGap, screens[shown].clip != nil else { return }
         screens[shown].player.rate = speed
         if let next { load(next, on: screens[1 - shown]) }
     }

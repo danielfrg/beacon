@@ -1,84 +1,84 @@
 <script lang="ts">
-  // How much time fits on the timeline.
-  import {
-    Slider,
-    SliderControl,
-    SliderIndicator,
-    SliderThumb,
-    SliderTrack,
-  } from "@ui-sdk/svelte/slider";
+  // How much time fits on the timeline: some that are often useful, and in steps.
+  let { value = $bindable(), min, max }: { value: number; min: number; max: number } = $props();
 
-  let { value = $bindable() }: { value: number } = $props();
+  const HOUR = 60 * 60 * 1000;
+  const STEP = 1.5;
+  const choices = [24, 6, 1];
+
+  const zoom = (factor: number) => (value = Math.min(max, Math.max(min, value * factor)));
 </script>
 
-<div class="zoom">
-  <button type="button" aria-label="Zoom out" onclick={() => (value = Math.max(0, value - 10))}>−</button>
-  <Slider bind:value min={0} max={100}>
-    <SliderControl>
-      <SliderTrack>
-        <SliderIndicator />
-        <SliderThumb aria-label="Zoom" />
-      </SliderTrack>
-    </SliderControl>
-  </Slider>
-  <button type="button" aria-label="Zoom in" onclick={() => (value = Math.min(100, value + 10))}>+</button>
+<div class="zoom" role="group" aria-label="How much time">
+  <div>
+    {#each choices as hours (hours)}
+      <button
+        type="button"
+        aria-pressed={Math.abs(value - hours * HOUR) < 1000}
+        onclick={() => (value = hours * HOUR)}
+      >
+        {hours} h
+      </button>
+    {/each}
+  </div>
+  <div>
+    <button type="button" aria-label="Zoom out" title="More time" disabled={value >= max} onclick={() => zoom(STEP)}>−</button>
+    <button type="button" aria-label="Zoom in" title="Less time" disabled={value <= min} onclick={() => zoom(1 / STEP)}>+</button>
+  </div>
 </div>
 
 <style>
   .zoom {
     display: grid;
-    grid-template-columns: auto 1fr auto;
-    align-items: center;
-    gap: 0.35rem;
+    gap: 0.25rem;
+  }
+
+  .zoom > div {
+    display: flex;
+    gap: 2px;
   }
 
   button {
-    width: 1.75rem;
+    flex: 1;
+    min-width: 2rem;
     height: 1.75rem;
+    padding: 0 0.55rem;
     border: 0;
     border-radius: var(--radius);
     background: none;
     color: var(--muted);
     font: inherit;
-    font-size: 1.125rem;
-    line-height: 1;
+    font-size: 0.75rem;
+    font-weight: 560;
+    white-space: nowrap;
     cursor: pointer;
   }
 
-  button:hover {
+  .zoom > div:last-child button {
+    background: var(--raised);
+    color: var(--text);
+    font-size: 1rem;
+    line-height: 1;
+  }
+
+  button:hover:not(:disabled),
+  button[aria-pressed="true"] {
     background: var(--raised);
     color: var(--text);
   }
 
-  .zoom :global([data-slot="slider-control"]) {
-    display: flex;
-    align-items: center;
-    height: 1.75rem;
-    cursor: pointer;
-    touch-action: none;
+  button:disabled {
+    opacity: 0.4;
+    cursor: default;
   }
 
-  .zoom :global([data-slot="slider-track"]) {
-    position: relative;
-    width: 100%;
-    height: 4px;
-    border-radius: 4px;
-    background: var(--raised);
-  }
+  @media (max-width: 52rem) {
+    .zoom {
+      display: flex;
+    }
 
-  .zoom :global([data-slot="slider-indicator"]) {
-    height: 100%;
-  }
-
-  .zoom :global([data-slot="slider-thumb"]) {
-    width: 1.25rem;
-    height: 0.5rem;
-    border-radius: 0.5rem;
-    background: var(--text);
-  }
-
-  .zoom :global([data-slot="slider-thumb"]:has(:focus-visible)) {
-    outline: 2px solid var(--accent-line);
-    outline-offset: 3px;
+    button {
+      height: 2.25rem;
+    }
   }
 </style>

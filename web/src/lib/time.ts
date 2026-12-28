@@ -9,6 +9,16 @@ export const formatShortTime = (at: number) => shortClock.format(at);
 /** `Tue, Jan 6` */
 export const formatDay = (at: number) => day.format(at);
 
+/** `Today`, `Yesterday` or `Tue, Jan 6` */
+export function formatDayNear(at: number, now: number): string {
+  if (dayOf(at) === dayOf(now)) return "Today";
+  if (dayOf(at) === dayOf(new Date(now).setDate(new Date(now).getDate() - 1))) return "Yesterday";
+  return formatDay(at);
+}
+
+/** `Today 10:30 AM` */
+export const formatMoment = (at: number, now: number) => `${formatDayNear(at, now)} ${formatShortTime(at)}`;
+
 /** The day of `at` where the user is, as date inputs want it: `2026-01-06`. */
 export function dayOf(at: number): string {
   const date = new Date(at);

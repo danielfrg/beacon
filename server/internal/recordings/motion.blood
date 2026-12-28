@@ -8,6 +8,8 @@ const MOTION: str = ".motion"
 const ACTIVITY: str = ".activity"
 /// Older versions kept what was seen in files of its own. Now it is in events.
 const SEEN: str = ".seen"
+/// In milliseconds.
+const DAY: i64 = 86_400_000
 
 /// Remembers that something moved in front of the camera.
 pub fn add_motion(settings: Settings, camera: str, motion: beacon.motion.Motion)
@@ -43,8 +45,9 @@ pub fn activity(settings: Settings, camera: str, day: str) -> Vec<beacon.motion.
     found
 }
 
-/// When something moved, oldest first, where there are recordings of it.
-pub fn motion(settings: Settings, camera: str) -> Vec<beacon.motion.Motion>
+/// When something moved, oldest first, where there are recordings of it. Only what ended after `since`, in
+/// milliseconds since 1970.
+pub fn motion(settings: Settings, camera: str, since: i64) -> Vec<beacon.motion.Motion>
     needs { std.sys.Fs } fails { std.sys.IoError } {
     let found: Vec<beacon.motion.Motion> = []
     let names = std.sys.Fs.list(settings.camera_dir(camera))?.map({ e => e.name.clone() })
@@ -52,12 +55,14 @@ pub fn motion(settings: Settings, camera: str) -> Vec<beacon.motion.Motion>
     names.sort()
     for name in names {
         if !is_of_day(name, MOTION) { continue }
+        // It is in the day it started. Nothing goes on for a whole one.
+        if since > DAY && name[0..10].clone() < day_of(since - DAY) { continue }
         // It can have been deleted since.
         let text = std.sys.Fs.read_text("${settings.camera_dir(camera)}/$name") ?? continue
         for line in std.text.lines(text) {
             // A crash can leave half a line.
             let motion = parse_motion(line) ?? continue
-            if is_recorded(starts, motion.start, motion.end + 1) { found.push(motion) }
+            if motion.end > since && is_recorded(starts, motion.start, motion.end + 1) { found.push(motion) }
         }
     }
     found

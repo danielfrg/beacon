@@ -1,8 +1,11 @@
 namespace beacon.settings
 
-/// Reads the `[[cameras]]` of a configuration file.
+/// Reads the `[[cameras]]` of a configuration file. The one with `main = true` comes first, and all clients
+/// show that one larger. Without any, that is the first one of the file.
 fn parse_cameras(doc: toml.Value) -> Vec<beacon.cameras.Source> needs { std.sys.Env } fails { Invalid } {
     let sources: Vec<beacon.cameras.Source> = []
+    let main_id: Option<str> = .None
+    let main_at = 0u64
     let find_everywhere = default_find()
     if doc.get_table("detector") is .Some(d) && parse_find(d)? is .Some(labels) { find_everywhere = labels }
     for entry in doc.get_array("cameras") ?? [] {
@@ -18,14 +21,24 @@ fn parse_cameras(doc: toml.Value) -> Vec<beacon.cameras.Source> needs { std.sys.
         if entry.get("sound") is .Some(_) && entry.get_bool("sound") is .None {
             fail Invalid { message: "sound of $id needs to be true or false" }
         }
+        if entry.get("main") is .Some(_) && entry.get_bool("main") is .None {
+            fail Invalid { message: "main of $id needs to be true or false" }
+        }
+        let is_main = entry.get_bool("main") ?? false
+        if is_main && main_id is .Some(other) { fail Invalid { message: "$other and $id can't both be the main camera" } }
+        if is_main { main_id = .Some(id.clone()) }
         let ignore_motion = parse_areas(entry, id)?
         let find = parse_find(entry)? ?? find_everywhere.clone()
         let controls = parse_controls(entry, id)?
-        sources.push(beacon.cameras.Source {
+        let source = beacon.cameras.Source {
             camera: beacon.cameras.Camera { id, name, can_move: controls is .Some(_) },
             url, small_url, sound, ignore_motion, find, controls,
-        })
+        }
+        sources.push(source)
+        if is_main { main_at = sources.len() - 1 }
     }
+    // The others stay in their order.
+    for i in 0..main_at { sources.swap(main_at - i, main_at - i - 1) }
     sources
 }
 

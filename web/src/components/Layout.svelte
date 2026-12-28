@@ -1,19 +1,30 @@
 <script lang="ts">
-  import { Link, page } from "@inertiajs/svelte";
+  import { Link, page, router } from "@inertiajs/svelte";
   import type { Snippet } from "svelte";
+  import { cameras } from "../lib/cameras.svelte";
+  import { pageOf } from "../lib/events";
+  import { press, type Actions } from "../lib/keys";
+  import Icon from "./Icon.svelte";
+  import Palette from "./Palette.svelte";
 
   let {
     heading,
-    tools,
     fill = false,
+    back,
+    camera,
+    actions = {},
     children,
   }: {
-    /** In the middle, for pages below one of those in the menu. */
+    /** In the middle. */
     heading?: Snippet;
-    /** What changes the page, on the right. */
-    tools?: Snippet;
     /** The page is as high as the window, and goes up to its edges. */
     fill?: boolean;
+    /** For pages below another one: where that is. Phones show it instead of the menu. */
+    back?: string;
+    /** The id of the camera the page is about. */
+    camera?: string;
+    /** What the keys do here. */
+    actions?: Actions;
     children: Snippet;
   } = $props();
 
@@ -21,13 +32,23 @@
     ["Cameras", "/"],
     ["Events", "/events"],
   ] as const;
-  const path = $derived(page.url.split("?")[0]!);
+  const path = $derived(page.url.split(/[?#]/)[0]!);
   /** A camera's own pages belong to the cameras. */
   const isCurrent = (href: string) => path === href || (href === "/" && path.startsWith("/cameras/"));
+
+  $effect(() => void cameras.load());
+
+  function goToCamera(index: number) {
+    const camera = cameras.all[index];
+    if (camera) router.visit(pageOf(camera));
+  }
 </script>
 
-<div class={{ fill }}>
+<svelte:window onkeydown={(event) => press(event, actions, goToCamera)} />
+
+<div class={{ fill, below: back }}>
   <header>
+    {#if back}<Link class="back" href={back} aria-label="Back"><Icon name="back" /></Link>{/if}
     <nav aria-label="Beacon">
       {#each menu as [name, href] (href)}
         <Link class="menu" {href} aria-current={isCurrent(href) ? "page" : undefined}>{name}</Link>
@@ -35,7 +56,7 @@
     </nav>
     {#if heading}<div class="heading">{@render heading()}</div>{/if}
     <div class="end">
-      {#if tools}<div class="tools">{@render tools()}</div>{/if}
+      <Palette current={camera} />
       <Link
         class="menu settings"
         href="/settings"
@@ -62,7 +83,7 @@
     align-items: center;
     gap: 0.5rem 1rem;
     min-height: var(--header);
-    padding: 0.5rem var(--edge);
+    padding: 0.4rem var(--edge);
     border-bottom: 1px solid var(--line);
   }
 
@@ -109,8 +130,8 @@
   .heading {
     grid-column: 2;
     display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
+    align-items: center;
+    gap: 0.6rem;
   }
 
   .heading :global(h1) {
@@ -118,53 +139,38 @@
     font-weight: 640;
   }
 
-  .heading :global(span) {
-    color: var(--muted);
-    font-size: 0.875rem;
-  }
-
   .end {
     grid-column: 3;
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 0.75rem;
+    gap: 0.5rem;
   }
 
-  .tools {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 0.5rem 0.75rem;
+  header :global(.back) {
+    display: none;
   }
 
-  /* On a phone: the menu and the settings on top, and what belongs to the page below. */
-  @media (max-width: 40rem) {
+  @media (max-width: 52rem) {
     header {
-      grid-template-columns: 1fr auto;
+      gap: 0.5rem;
     }
 
     .end {
-      display: contents;
+      gap: 0.15rem;
     }
 
-    header :global(.settings) {
-      grid-area: 1 / 2;
+    .below nav {
+      display: none;
     }
 
-    .heading {
-      grid-area: 2 / 1;
-    }
-
-    .tools {
-      grid-row: 2;
-      grid-column: 2;
-    }
-
-    header:not(:has(.heading)) .tools {
-      grid-column: 1 / -1;
-      justify-content: flex-start;
+    .below header :global(.back) {
+      display: grid;
+      place-items: center;
+      justify-self: start;
+      width: 2.75rem;
+      height: 2rem;
+      margin-left: -0.6rem;
     }
   }
 

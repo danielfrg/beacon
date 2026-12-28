@@ -1,8 +1,10 @@
 <script lang="ts">
   // Time from top (newest) to bottom. The line stays where it is and time moves below it, by
-  // dragging, scrolling or with the arrow keys. A click goes to that moment, and one on a name to when that
-  // visit started.
-  import { join, MAX_DOWNLOAD, type Span } from "../lib/recordings";
+  // dragging, scrolling or with the arrow keys. A click goes to that moment, and one on a picture to when that
+  // visit started. For phones: `Across.svelte` is the one for larger windows.
+  import { nameOf, pictureOf } from "../lib/events";
+  import { barsOf, join, MAX_DOWNLOAD, type Span } from "../lib/recordings";
+  import { ticksBetween } from "../lib/ticks";
   import { formatDay, formatShortTime, formatTime } from "../lib/time";
   import type { Activity, CameraEvent } from "../lib/types";
 
@@ -10,7 +12,6 @@
     at,
     now,
     spans,
-    motion,
     activity,
     events,
     visit,
@@ -24,14 +25,12 @@
     at: number;
     now: number;
     spans: Span[];
-    /** When something moved. */
-    motion: Span[];
     /** How much moved, oldest first. */
     activity: Activity[];
     /** Visits of people and animals, oldest first. */
     events: CameraEvent[];
     /** The one that was chosen, to highlight it. */
-    visit?: Span;
+    visit?: CameraEvent;
     /** What is chosen to be downloaded. Its ends can be dragged. */
     selection?: Span;
     /** Milliseconds in a pixel. */
@@ -39,30 +38,17 @@
     /** While moving, with where it is now. */
     onscrub: (at: number) => void;
     onscrubend: (at: number) => void;
-    onvisit: (visit: Span) => void;
+    onvisit: (visit: CameraEvent) => void;
     /** Pinching, with how many times more should fit. */
     onzoom: (factor: number) => void;
   } = $props();
 
   const SECOND = 1000;
   const MINUTE = 60 * SECOND;
-  const HOUR = 60 * MINUTE;
-  /** How far the labels can be apart, and in how many parts the ruler divides that. */
-  const steps = [
-    [10 * SECOND, 10],
-    [30 * SECOND, 6],
-    [MINUTE, 6],
-    [5 * MINUTE, 10],
-    [10 * MINUTE, 10],
-    [30 * MINUTE, 6],
-    [HOUR, 6],
-    [3 * HOUR, 6],
-    [6 * HOUR, 6],
-  ] as const;
   const LABEL_SPACE = 44;
 
   let height = $state(0);
-  const line = $derived(Math.round(height * 0.3));
+  const line = $derived(Math.round(Math.min(120, height * 0.3)));
   const y = (time: number) => line + (at - time) / scale;
   const top = $derived(at + line * scale);
   const bottom = $derived(at - (height - line) * scale);
@@ -79,69 +65,38 @@
         return { start: span.start, from, height: Math.max(3, to - from) };
       });
 
-  // Zoomed out, a day can have thousands of moments with motion: those that touch are drawn as one.
-  const joinedMotion = $derived(join(motion, 3 * scale));
-
   /** How wide the bars can be. */
   const BAR = 56;
-  /** The amount with the widest bar: a tenth of the picture. */
-  const FULL = 1000;
 
-  /** A bar for each ten seconds, or for more of them when zoomed out: then the largest counts. */
   const bars = $derived.by(() => {
-    const step = Math.max(1, Math.ceil((3 * scale) / (10 * SECOND))) * 10 * SECOND;
-    const largest = new Map<number, number>();
-    for (const { time, amount } of activity) {
-      if (time < bottom - step || time > top) continue;
-      const start = Math.floor(time / step) * step;
-      largest.set(start, Math.max(amount, largest.get(start) ?? 0));
-    }
     let path = "";
-    for (const [start, amount] of largest) {
-      // By the root, or a person far away would be too narrow to see next to a car.
-      const width = Math.max(2, BAR * Math.min(1, Math.sqrt(amount / FULL)));
-      const length = step / scale;
+    for (const { start, end, part } of barsOf(activity, bottom, top, scale)) {
+      const width = Math.max(2, BAR * part);
+      const length = (end - start) / scale;
       const gap = Math.min(1, length / 4);
-      path += `M0 ${y(start + step) + gap / 2}h${width}v${length - gap}h${-width}z`;
+      path += `M0 ${y(end) + gap / 2}h${width}v${length - gap}h${-width}z`;
     }
     return path;
   });
 
-  /** How tall the name of what was seen is, and how far from the ends, where the timeline fades. */
-  const [NAME, FADE] = [20, 64];
+  /** How tall the card of a visit is. */
+  const CARD = 58;
 
   /** When someone was there. Visits that touch are the same line. */
   const seen = $derived(join(events, 3 * scale));
 
-  /** The names next to it: one for all that is too close together to have its own. */
-  const names = $derived(
-    join(seen, (NAME + 4) * scale)
-      .filter((group) => group.end > bottom && group.start < top)
+  /** The cards next to it: one for all that is too close together to have its own. */
+  const cards = $derived(
+    join(seen, (CARD + 4) * scale)
+      .filter((group) => y(group.start) > -CARD && y(group.start) < height + CARD)
       .map(({ start, end }) => {
         const inside = events.filter((event) => event.start >= start && event.start <= end);
-        const labels = new Set(inside.map((event) => event.label));
-        // The first one, together with who else was there meanwhile.
-        const visit = join(inside, 0)[0]!;
-        // At the newest end, or as close to it as there is to see, below the word "Live".
-        const from = Math.max(y(end), y(now) + 14, Math.min(FADE, y(start) - NAME));
-        return { start, end, from, visit, text: [...labels].join(", ") };
+        const labels = new Set(inside.map(nameOf));
+        return { start, end, from: y(start) - CARD / 2, visit: inside[0]!, count: inside.length, text: [...labels].join(", ") };
       }),
   );
 
-  const ticks = $derived.by(() => {
-    const [step, parts] = steps.find(([step]) => step / scale >= LABEL_SPACE) ?? steps.at(-1)!;
-    const part = step / parts;
-    // Hours start where they do for the user, also where time zones are half an hour apart.
-    const offset = new Date(at).getTimezoneOffset() * MINUTE;
-    const ticks: { time: number; label?: string; isDay: boolean }[] = [];
-    for (let time = Math.ceil((bottom - offset) / part) * part + offset; time < top; time += part) {
-      const isLabeled = (time - offset) % step === 0;
-      const isDay = (time - offset) % (24 * HOUR) === 0;
-      const label = isDay ? formatDay(time) : isLabeled ? formatShortTime(time) : undefined;
-      ticks.push({ time, label, isDay });
-    }
-    return ticks;
-  });
+  const ticks = $derived(ticksBetween(bottom, top, LABEL_SPACE * scale));
 
   /** Whether a label at `time` would be behind the time on one of the lines. */
   const isCovered = (time: number) =>
@@ -149,11 +104,11 @@
 
   const clamp = (time: number) => Math.min(now, Math.max(oldest, time));
 
-  let drag: { y: number; at: number; moved: boolean; visit?: Span } | undefined;
+  let drag: { y: number; at: number; moved: boolean; visit?: CameraEvent } | undefined;
   let hover = $state<number>();
 
-  /** With `visit` when it is on a name. */
-  function down(event: PointerEvent & { currentTarget: HTMLElement }, visit?: Span) {
+  /** With `visit` when it is on a card. */
+  function down(event: PointerEvent & { currentTarget: HTMLElement }, visit?: CameraEvent) {
     if (event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     drag = { y: event.clientY, at, moved: false, visit };
@@ -177,10 +132,10 @@
     drag = undefined;
   }
 
-  /** The visit whose name was pressed. */
-  function visitAt(target: EventTarget | null): Span | undefined {
-    const start = target instanceof HTMLElement && target.dataset.visit;
-    return start ? names.find((name) => name.start === Number(start))?.visit : undefined;
+  /** The visit whose card was pressed. */
+  function visitAt(target: EventTarget | null): CameraEvent | undefined {
+    const start = target instanceof Element && target.closest<HTMLElement>("[data-visit]")?.dataset.visit;
+    return start ? cards.find((card) => card.start === Number(start))?.visit : undefined;
   }
 
   type End = "start" | "end";
@@ -276,13 +231,6 @@
   {#each place(spans) as span (span.start)}
     <div class="span" style:translate={`0 ${span.from}px`} style:height={`${span.height}px`}></div>
   {/each}
-  {#each place(joinedMotion) as span (span.start)}
-    <div
-      class="span motion"
-      style:translate={`0 ${span.from}px`}
-      style:height={`${span.height}px`}
-    ></div>
-  {/each}
 
   {#if visit}
     {#each place([visit]) as span (span.start)}
@@ -303,18 +251,21 @@
       style:height={`${span.height}px`}
     ></div>
   {/each}
-  {#each names as name (name.start)}
+  {#each cards as card (card.start)}
     <!-- The timeline takes the pointer, so that it can be dragged from here too. -->
     <button
       type="button"
-      class={["name", { chosen: visit && visit.start >= name.start && visit.start <= name.end }]}
-      data-visit={name.start}
-      title="Go to when it started"
-      style:translate={`0 ${name.from}px`}
-      style:height={`${NAME}px`}
-      onclick={(event) => event.detail === 0 && onvisit(name.visit)}
+      class={["card", { chosen: visit && visit.start >= card.start && visit.start <= card.end }]}
+      data-visit={card.start}
+      style:translate={`0 ${card.from}px`}
+      style:height={`${CARD}px`}
+      onclick={(event) => event.detail === 0 && onvisit(card.visit)}
     >
-      {name.text}
+      <img src={pictureOf(card.visit)} alt="" draggable="false" />
+      <span>
+        <strong>{card.text}</strong>
+        {formatShortTime(card.visit.start)}{card.count > 1 ? ` +${card.count - 1}` : ""}
+      </span>
     </button>
   {/each}
 
@@ -364,14 +315,14 @@
   {/if}
   <div class="line" style:translate={`0 ${line}px`}><span>{formatTime(at)}</span></div>
   {#if y(now) > 0}
-    <div class="live" style:translate={`0 ${y(now)}px`}><span>Live</span></div>
+    <div class="live" style:translate={`0 ${y(now)}px`}>{#if now - at > scale * 20}<span>Live</span>{/if}</div>
   {/if}
 </div>
 
 <style>
   .timeline {
     /* Where the ruler ends and the video starts. */
-    --ruler: 5.5rem;
+    --ruler: 5rem;
     position: relative;
     overflow: hidden;
     height: 100%;
@@ -380,7 +331,7 @@
     user-select: none;
     font-size: 0.75rem;
     font-variant-numeric: tabular-nums;
-    mask-image: linear-gradient(transparent, #000 4rem calc(100% - 4rem), transparent);
+    mask-image: linear-gradient(transparent, #000 1.5rem calc(100% - 1.5rem), transparent);
   }
 
   .timeline:active {
@@ -447,10 +398,6 @@
     background: var(--recorded);
   }
 
-  .motion {
-    background: var(--motion);
-  }
-
   .bars {
     left: calc(var(--ruler) + 1rem);
     fill: var(--motion);
@@ -464,41 +411,54 @@
     background: var(--seen);
   }
 
-  .name {
-    /* Readable also where the line is. */
-    z-index: 1;
-    left: calc(var(--ruler) + 1.25rem + 56px);
-    max-width: calc(100% - var(--ruler) - 1.5rem - 56px);
+  .timeline > .card {
+    left: calc(var(--ruler) + 1.75rem + 56px);
+    right: 0.5rem;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
     overflow: hidden;
-    padding: 0 0.4rem;
+    padding: 5px;
     border: 0;
-    border-radius: 0 var(--radius) var(--radius) 0;
-    background: var(--seen);
-    color: var(--on-seen);
+    border-radius: var(--radius);
+    background: var(--raised);
+    color: var(--muted);
     font: inherit;
-    font-weight: 640;
-    line-height: 20px;
-    text-overflow: ellipsis;
+    text-align: left;
     white-space: nowrap;
-  }
-
-  .timeline > .name {
     pointer-events: auto;
     cursor: pointer;
   }
 
-  .name:hover {
-    background: color-mix(in oklab, var(--seen), var(--text) 20%);
+  .card img {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    border-radius: 4px;
+    background: var(--screen);
+    object-fit: cover;
   }
 
-  .name.chosen {
-    background: var(--accent);
-    color: var(--on-accent);
+  .card span {
+    display: grid;
+    min-width: 0;
   }
 
-  .name:focus-visible {
+  .card strong {
+    overflow: hidden;
+    color: var(--seen);
+    font-size: 0.8125rem;
+    font-weight: 640;
+    text-overflow: ellipsis;
+  }
+
+  .timeline > .card.chosen {
+    background: var(--accent-tint);
+    box-shadow: inset 0 0 0 1px var(--accent-line);
+  }
+
+  .card:focus-visible {
     outline-offset: -2px;
-    outline-color: var(--text);
   }
 
   /* From when it started until it ended, across the timeline. */
@@ -506,10 +466,6 @@
     left: 0;
     width: 100%;
     background: color-mix(in oklab, var(--accent) 22%, transparent);
-  }
-
-  .name::first-letter {
-    text-transform: uppercase;
   }
 
   .selection {
@@ -555,6 +511,11 @@
   .end:focus-visible span {
     outline: 2px solid var(--accent-line);
     outline-offset: 1px;
+  }
+
+  /* Above the cards. */
+  .line {
+    z-index: 1;
   }
 
   .line,

@@ -54,6 +54,8 @@
 *::before,
 *::after {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--raised) transparent;
 }
 
 body,
@@ -100,6 +102,11 @@ nav {
 
 .button:hover {
   background: color-mix(in oklab, var(--raised), var(--text) 10%);
+}
+
+/* A last picture, from when there still was one. */
+.gone {
+  filter: grayscale(1) brightness(0.4);
 }
 
 /* The one thing to do. */

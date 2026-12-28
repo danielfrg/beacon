@@ -11,10 +11,6 @@ pub service Web {
     @http.request(req)
     fn camera(id: str, req: http.Request) -> http.Response fails { std.NotFound }
 
-    @http.get(path: "/cameras/{id}/history")
-    @http.request(req)
-    fn history(id: str, req: http.Request) -> http.Response fails { std.NotFound }
-
     @http.get(path: "/events")
     @http.request(req)
     fn events(req: http.Request) -> http.Response

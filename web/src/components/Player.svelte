@@ -1,27 +1,40 @@
 <script lang="ts">
   // Plays the clips of a camera as if they were one long video. While one of the two videos is
-  // shown, the other gets the next clip ready.
-  import { clipNear } from "../lib/recordings";
+  // shown, the other gets the next clip ready. Where nothing was recorded, the last picture before that stays.
+  import { untrack } from "svelte";
+  import { clipBefore, clipNear } from "../lib/recordings";
   import { sound } from "../lib/sound.svelte";
   import type { Clip } from "../lib/types";
+  import Gone from "./Gone.svelte";
 
   let {
     camera,
     clips,
     at = $bindable(),
     playing = $bindable(),
-    speed,
-  }: { camera: string; clips: Clip[]; at: number; playing: boolean; speed: number } = $props();
+    speed = 1,
+    isReady = $bindable(false),
+  }: {
+    camera: string;
+    clips: Clip[];
+    at: number;
+    playing: boolean;
+    speed?: number;
+    /** Whether there is something to see. */
+    isReady?: boolean;
+  } = $props();
 
   let videos: HTMLVideoElement[] = $state([]);
   let shown = $state(0);
   let problem = $state<string>();
+  /** Where nothing was recorded: when the picture that is shown instead is from. */
+  let gone = $state.raw<{ since?: number }>();
   /** The clip in each video. */
   const loaded: (Clip | undefined)[] = [undefined, undefined];
 
   let wanted: number | undefined;
   let seeking = false;
-  let gone = false;
+  let isClosed = false;
 
   /** Goes to a moment. While it is on its way there, only the latest call counts. */
   export async function seek(to: number) {
@@ -29,22 +42,22 @@
     at = to;
     if (seeking) return;
     seeking = true;
-    while (wanted !== undefined && !gone) {
+    while (wanted !== undefined && !isClosed) {
       const time: number = wanted;
       wanted = undefined;
       await show(time);
     }
     seeking = false;
-    if (playing && !gone) play();
+    if (playing && !isClosed) play();
   }
 
   async function show(time: number) {
-    const clip = clipNear(clips, time);
+    const current = clipNear(clips, time);
+    const clip = current ?? clipBefore(clips, time);
     if (!clip) {
-      // Clips show up when their minute is over.
-      const newest = clips.at(-1)?.end ?? 0;
-      const isRecording = time > newest && Date.now() - newest < 150_000;
-      problem = isRecording ? "Still being recorded" : "Nothing was recorded here";
+      gone = {};
+      isReady = true;
+      playing = false;
       videos[shown]?.pause();
       return;
     }
@@ -52,7 +65,8 @@
     const video = load(index, clip);
     try {
       if (video.readyState < HTMLMediaElement.HAVE_METADATA) await event(video, "loadedmetadata");
-      const seconds = Math.min((time - clip.start) / 1000, Math.max(0, video.duration - 0.1));
+      const last = Math.max(0, video.duration - 0.1);
+      const seconds = current ? Math.min((time - clip.start) / 1000, last) : last;
       if (Math.abs(video.currentTime - seconds) > 0.01) {
         const done = event(video, "seeked");
         video.currentTime = seconds;
@@ -62,10 +76,16 @@
       if (index !== shown) videos[shown]?.pause();
       shown = index;
       problem = undefined;
+      gone = current ? undefined : { since: clip.end };
+      if (gone) {
+        video.pause();
+        playing = false;
+      }
     } catch {
       loaded[index] = undefined;
       problem = "This recording can't be played";
     }
+    isReady = true;
   }
 
   function load(index: number, clip: Clip): HTMLVideoElement {
@@ -85,7 +105,15 @@
 
   function play() {
     const video = videos[shown];
-    if (!video || !loaded[shown] || problem) return;
+    if (!video || problem || seeking) return;
+    if (gone) {
+      // On to what was recorded after it.
+      const following = clips.find((clip) => clip.start > at);
+      if (following) seek(following.start);
+      else playing = false;
+      return;
+    }
+    if (!loaded[shown]) return;
     video.playbackRate = speed;
     video.play().catch(() => {
       // Interrupted by a seek, or the browser wants a click first.
@@ -102,7 +130,7 @@
   }
 
   $effect(() => {
-    if (playing) play();
+    if (playing) untrack(play);
     else videos[shown]?.pause();
   });
 
@@ -123,7 +151,7 @@
   });
 
   $effect(() => () => {
-    gone = true;
+    isClosed = true;
     // Stops the downloads.
     for (const video of videos) {
       video?.removeAttribute("src");
@@ -153,14 +181,14 @@
   {#each [0, 1] as index (index)}
     <video
       bind:this={videos[index]}
-      class={{ shown: shown === index && !problem }}
+      class={{ shown: shown === index && !problem && (!gone || gone.since), gone }}
       muted={!sound.on || shown !== index}
       playsinline
       preload="auto"
       onended={() => index === shown && ended()}
     ></video>
   {/each}
-  {#if problem}<p>{problem}</p>{/if}
+  {#if problem}<p>{problem}</p>{:else if gone}<Gone since={gone.since} />{/if}
 </div>
 
 <style>

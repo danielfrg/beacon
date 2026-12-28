@@ -17,6 +17,8 @@ final class LivePlayer {
     private(set) var state: State = .stopped
     /// Why there is no video, while it tries again.
     private(set) var problem: String?
+    /// Whether the server is there, but doesn't get a picture from the camera.
+    private(set) var isGone = false
 
     @ObservationIgnored let layer = AVSampleBufferDisplayLayer()
     @ObservationIgnored private let sound = AVSampleBufferAudioRenderer()
@@ -63,6 +65,7 @@ final class LivePlayer {
                     if Task.isCancelled { return }
                 } catch {
                     if Task.isCancelled { return }
+                    if case BeaconError.badStatus = error { self?.isGone = true } else { self?.isGone = false }
                     self?.problem = BeaconError.message(for: error is BeaconError ? error : BeaconError.unreachable)
                 }
                 self?.reset()
@@ -79,6 +82,7 @@ final class LivePlayer {
         reset()
         state = .stopped
         problem = nil
+        isGone = false
     }
 
     /// The last picture stays.
@@ -124,6 +128,7 @@ final class LivePlayer {
         clock.setRate(1, time: CMTime(seconds: newest - Self.startLag, preferredTimescale: 90_000))
         state = .playing
         problem = nil
+        isGone = false
     }
 
     /// What it shows now.

@@ -105,17 +105,22 @@ fn list(settings: Settings) -> Vec<Recording> needs { std.sys.Fs } fails { std.s
     let found: Vec<Recording> = []
     for folder in std.sys.Fs.list(settings.dir)? {
         if folder.kind != .Dir { continue }
-        let recordings = list_camera(settings.dir, folder.name)?
+        let recordings = list_camera(settings.dir, folder.name, 0)?
         mark_events(settings, folder.name, mut recordings)?
         for r in recordings { found.push(r.clone()) }
     }
     found
 }
 
-fn list_camera(dir: str, camera: str) -> Vec<Recording> needs { std.sys.Fs } fails { std.sys.IoError } {
+/// Later than any time there will be.
+pub const FOREVER: i64 = 1_000_000_000_000_000
+
+/// Those of a camera that can have something from after `since`, in milliseconds since 1970.
+fn list_camera(dir: str, camera: str, since: i64) -> Vec<Recording> needs { std.sys.Fs } fails { std.sys.IoError } {
     let found: Vec<Recording> = []
     for entry in std.sys.Fs.list("$dir/$camera")? {
         if entry.kind != .File || !is_recording(entry.name) { continue }
+        if since > 0 && (start_of(entry.name) ?? continue).ns / 1_000_000 < since - MAX_LENGTH { continue }
         // It can have been deleted since.
         let stat = std.sys.Fs.stat("$dir/$camera/${entry.name}") ?? continue
         found.push(Recording {
@@ -130,9 +135,12 @@ fn list_camera(dir: str, camera: str) -> Vec<Recording> needs { std.sys.Fs } fai
 const FINISHED_AFTER: i64 = 20_000_000_000
 
 /// The camera's finished recordings, oldest first. The one being written now changes too much to
-/// watch.
-pub fn clips(settings: Settings, camera: str) -> Vec<Clip> needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
-    finished(list_camera(settings.dir, camera)?, std.sys.Clock.wall())
+/// watch. Only those that end after `since` and start before `until`, in milliseconds since 1970.
+pub fn clips(settings: Settings, camera: str, since: i64, until: i64) -> Vec<Clip>
+    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let clips = finished(list_camera(settings.dir, camera, since)?, std.sys.Clock.wall())
+    clips.retain({ c => c.end > since && c.start < until })
+    clips
 }
 
 fn finished(move recordings: Vec<Recording>, now: std.time.Timestamp) -> Vec<Clip> {
@@ -227,7 +235,7 @@ pub struct Piece { path: str, from: u64, to: u64 }
 /// The video of a camera between two times, in milliseconds since 1970, without what wasn't recorded.
 pub fn between(settings: Settings, camera: str, from: i64, to: i64) -> Vec<Piece>
     needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
-    pieces_of(clips(settings, camera)?, settings.camera_dir(camera), from, to)
+    pieces_of(clips(settings, camera, from, to)?, settings.camera_dir(camera), from, to)
 }
 
 fn pieces_of(clips: Vec<Clip>, dir: str, from: i64, to: i64) -> Vec<Piece> {

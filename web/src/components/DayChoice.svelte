@@ -12,7 +12,7 @@
     CalendarWeeks,
   } from "@ui-sdk/svelte/calendar";
   import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/svelte/popover";
-  import { dayOf, formatDay } from "../lib/time";
+  import { dayOf, formatDay, formatDayNear } from "../lib/time";
 
   let {
     at,
@@ -39,7 +39,7 @@
 <div class="day">
   <Popover bind:open>
     <PopoverTrigger aria-label={`Day: ${formatDay(at)}`}>
-      <span>{formatDay(at)}</span>
+      <span>{formatDayNear(at, now)}</span>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5" /></svg>
     </PopoverTrigger>
     <PopoverContent
@@ -91,31 +91,25 @@
 </div>
 
 <style>
-  .day {
-    border-bottom: 1px solid var(--line);
-  }
-
   .day :global([data-slot="popover-trigger"]) {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    width: 100%;
-    padding: 0.5rem 0.6rem 0.5rem 0.75rem;
+    gap: 0.25rem;
+    height: 2rem;
+    padding: 0 0.4rem 0 0.7rem;
     border: 0;
-    background: none;
+    border-radius: var(--radius);
+    background: var(--raised);
     color: inherit;
     font: inherit;
     font-size: 0.8125rem;
     font-weight: 560;
+    white-space: nowrap;
     cursor: pointer;
   }
 
   .day :global([data-slot="popover-trigger"]:is(:hover, [data-open])) {
-    background: var(--raised);
-  }
-
-  .day :global([data-slot="popover-trigger"]:focus-visible) {
-    outline-offset: -2px;
+    background: color-mix(in oklab, var(--raised), var(--text) 10%);
   }
 
   svg {

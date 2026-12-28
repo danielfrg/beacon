@@ -44,6 +44,12 @@ final class BeaconAPITests: XCTestCase {
         XCTAssertTrue(status.cameras[0].isConnected)
     }
 
+    func testAVisitGoesOnUntilTheServerStopsMovingItsEnd() {
+        let event = Event(id: "1", camera: "front", label: "person", start: 0, end: 60_000, score: 80, hasVideo: true)
+        XCTAssertTrue(event.isNow(100_000))
+        XCTAssertFalse(event.isNow(140_000))
+    }
+
     func testSetSwitchesReturnsWhatTheServerDid() async throws {
         StubURLProtocol.handler = { _ in (200, Data(#"{"on":true,"record":false,"sound":true,"detect":false}"#.utf8)) }
         let result = try await api.set(Switches(on: true, record: true, sound: true, detect: false), for: camera)

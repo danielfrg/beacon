@@ -3,21 +3,25 @@ namespace beacon.handlers.api.recordings
 /// The most of a file sent at once. Players ask for the rest when they need it.
 const MAX_PIECE: u64 = 1_048_576
 
-/// What was recorded of a camera, oldest first.
-pub fn index(id: str) -> Vec<beacon.recordings.Clip>
+/// What was recorded of a camera, oldest first. With `since`, only what ends after it, and with
+/// `until` only what starts before it.
+pub fn index(id: str, since: Option<u64>, until: Option<u64>) -> Vec<beacon.recordings.Clip>
     needs { beacon.services.Cameras, beacon.services.Recordings }
     fails { std.NotFound } {
     let _ = beacon.services.Cameras.get(id)?
-    beacon.services.Recordings.clips(id)
+    beacon.services.Recordings.clips(id, time_of(since ?? 0), time_of(until ?? beacon.recordings.FOREVER.to_u64()))
 }
 
-/// When something moved in front of a camera, oldest first.
-pub fn motion(id: str) -> Vec<beacon.motion.Motion>
+/// When something moved in front of a camera, oldest first. With `since`, only what ends after it.
+pub fn motion(id: str, since: Option<u64>) -> Vec<beacon.motion.Motion>
     needs { beacon.services.Cameras, beacon.services.Recordings }
     fails { std.NotFound } {
     let _ = beacon.services.Cameras.get(id)?
-    beacon.services.Recordings.motion(id)
+    beacon.services.Recordings.motion(id, time_of(since ?? 0))
 }
+
+/// Later than any recording is as good as any other time that is too large.
+fn time_of(time: u64) -> i64 { std.num.min(time, beacon.recordings.FOREVER.to_u64()).to_i64() }
 
 /// How much moved in front of a camera on one day, oldest first.
 pub fn activity(id: str, day: str) -> Vec<beacon.motion.Activity>

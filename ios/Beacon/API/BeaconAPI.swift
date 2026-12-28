@@ -84,6 +84,14 @@ struct BeaconAPI {
         return try await send(request)
     }
 
+    /// The last picture there was, and when that was, for a camera that sends none now.
+    func lastPicture(_ camera: Camera) async throws -> (data: Data, time: Milliseconds?) {
+        var request = URLRequest(url: url(["cameras", camera.id, "last-picture"]))
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, response) = try await answer(to: request)
+        return (data, response.value(forHTTPHeaderField: "Beacon-Time").flatMap(Milliseconds.init))
+    }
+
     func eventPicture(_ event: Event) async throws -> Data {
         try await send(URLRequest(url: url(["cameras", event.camera, "events", event.id, "picture"])))
     }
@@ -128,7 +136,9 @@ struct BeaconAPI {
         do { return try JSONDecoder().decode(T.self, from: data) } catch { throw BeaconError.invalidResponse }
     }
 
-    private func send(_ original: URLRequest) async throws -> Data {
+    private func send(_ request: URLRequest) async throws -> Data { try await answer(to: request).0 }
+
+    private func answer(to original: URLRequest) async throws -> (Data, HTTPURLResponse) {
         var request = original
         request.timeoutInterval = Self.requestTimeout
         let data: Data
@@ -146,6 +156,6 @@ struct BeaconAPI {
         }
         guard let http = response as? HTTPURLResponse else { throw BeaconError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else { throw BeaconError.badStatus(http.statusCode) }
-        return data
+        return (data, http)
     }
 }

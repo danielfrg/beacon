@@ -1,88 +1,82 @@
 <script lang="ts">
-  // What a camera sees: its newest picture, about once a second.
+  // What a camera sees: its newest picture, about once a second. Without a new one, the last one stays.
+  import { every } from "../lib/every";
   import type { Camera } from "../lib/types";
+  import Gone from "./Gone.svelte";
 
-  let { camera }: { camera: Camera } = $props();
+  /** `quiet` doesn't say that there is no picture, and `brief` says only that, without the last one. */
+  let { camera, quiet = false, brief = false }: { camera: Camera; quiet?: boolean; brief?: boolean } = $props();
 
   let picture = $state<string>();
-  let missing = $state(false);
+  /** When the last picture is from, once there are no new ones. */
+  let gone = $state<{ since?: number }>();
 
   $effect(() => {
-    const url = `/api/cameras/${encodeURIComponent(camera.id)}/picture`;
-    const stop = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
+    const path = `/api/cameras/${encodeURIComponent(camera.id)}`;
+    let newest: number | undefined;
 
-    function show(next?: string) {
+    function show(next: string) {
       if (picture) URL.revokeObjectURL(picture);
       picture = next;
-      missing = !next;
     }
 
-    async function refresh() {
-      if (!document.hidden) {
-        const next = await load(url, stop.signal);
-        if (stop.signal.aborted) {
-          if (next) URL.revokeObjectURL(next);
-          return;
-        }
-        show(next);
+    const stop = every(1000, async (signal) => {
+      if (document.hidden) return;
+      const next = await load(`${path}/picture`, signal);
+      if (next) {
+        show(next.url);
+        newest = Date.now();
+        gone = undefined;
+      } else if (!signal.aborted && !gone) {
+        const last = newest ? undefined : await load(`${path}/last-picture`, signal);
+        if (signal.aborted) return;
+        if (last) show(last.url);
+        gone = { since: newest ?? last?.time };
       }
-      timer = setTimeout(refresh, 1000);
-    }
-
-    refresh();
+    });
     return () => {
-      stop.abort();
-      clearTimeout(timer);
-      show();
-      missing = false;
+      stop();
+      if (picture) URL.revokeObjectURL(picture);
+      picture = undefined;
+      gone = undefined;
     };
   });
 
   /** The picture at `url`, ready to be drawn so that swapping it in doesn't flicker. */
-  async function load(url: string, signal: AbortSignal): Promise<string | undefined> {
+  async function load(url: string, signal: AbortSignal) {
+    let address: string | undefined;
     try {
       const response = await fetch(url, { signal });
       if (!response.ok) return;
+      const time = Number(response.headers.get("Beacon-Time")) || undefined;
       const image = new Image();
-      image.src = URL.createObjectURL(await response.blob());
-      try {
-        await image.decode();
-        return image.src;
-      } catch {
-        URL.revokeObjectURL(image.src);
-      }
+      image.src = address = URL.createObjectURL(await response.blob());
+      await image.decode();
+      if (!signal.aborted) return { url: address, time };
     } catch {
-      // Beacon can't be reached. The next refresh tries again.
+      // Beacon can't be reached. The next one tries again.
     }
+    if (address) URL.revokeObjectURL(address);
   }
 </script>
 
 <div class="view">
-  {#if picture}
-    <img src={picture} alt="" />
-  {:else if missing}
-    <p>No picture</p>
-  {/if}
+  {#if picture && !(gone && brief)}<img class={{ gone }} src={picture} alt="" />{/if}
+  {#if gone && !quiet}<Gone since={gone.since} {brief} />{/if}
 </div>
 
 <style>
   .view {
-    display: grid;
-    place-items: center;
+    position: relative;
+    overflow: hidden;
     aspect-ratio: 16 / 9;
     background: var(--screen);
   }
 
   img {
+    display: block;
     width: 100%;
     height: 100%;
-    min-height: 0;
     object-fit: contain;
-  }
-
-  p {
-    font-size: 0.8125rem;
-    color: var(--muted);
   }
 </style>

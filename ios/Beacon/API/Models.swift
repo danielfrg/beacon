@@ -97,6 +97,9 @@ struct Event: Codable, Hashable, Stretch {
 
     var name: String { label.prefix(1).uppercased() + label.dropFirst() }
 
+    /// Whether it still goes on, as far as is known: the server moves `end` every minute.
+    func isNow(_ now: Milliseconds = .now) -> Bool { now - end < 75 * .second }
+
     var symbol: String {
         switch label {
         case "person": "figure.walk"

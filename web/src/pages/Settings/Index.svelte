@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { page, router } from "@inertiajs/svelte";
   import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/svelte/tabs";
+  import Choice from "../../components/Choice.svelte";
   import Layout from "../../components/Layout.svelte";
+  import { theme, themes } from "../../lib/theme.svelte";
   import type { Camera, Switches } from "../../lib/types";
-  import Configuration from "./Configuration.svelte";
+  import Keys from "./Keys.svelte";
   import Logs from "./Logs.svelte";
   import System from "./System.svelte";
 
@@ -17,111 +20,100 @@
     can_record: boolean;
     can_detect: boolean;
   } = $props();
+
+  const tabs = [
+    ["system", "System"],
+    ["logs", "Logs"],
+    ["configuration", "Configuration file"],
+    ["appearance", "Appearance"],
+    ["keys", "Keys"],
+  ] as const;
+
+  /** It is in the address, so that there can be links to it. */
+  const tab = $derived.by(() => {
+    const hash = page.url.split("#")[1];
+    return tabs.find(([id]) => id === hash)?.[0] ?? "system";
+  });
+
+  function choose(id: unknown) {
+    router.replace({ url: id === "system" ? "/settings" : `/settings#${id}`, preserveState: true, preserveScroll: true });
+  }
 </script>
 
 <svelte:head><title>Settings · Beacon</title></svelte:head>
 
 <Layout>
   <div class="settings">
-    <Tabs defaultValue="system">
+    <Tabs value={tab} onValueChange={choose}>
       <TabsList aria-label="Settings">
-        <TabsTab value="system">System</TabsTab>
-        <TabsTab value="logs">Logs</TabsTab>
-        <TabsTab value="configuration">Configuration</TabsTab>
+        {#each tabs as [id, name] (id)}<TabsTab value={id}>{name}</TabsTab>{/each}
       </TabsList>
-      <TabsPanel value="system"><System cameras={cameras.map((c) => c.camera)} /></TabsPanel>
+      <TabsPanel value="system"><System {cameras} canRecord={can_record} canDetect={can_detect} /></TabsPanel>
       <TabsPanel value="logs"><Logs /></TabsPanel>
-      <TabsPanel value="configuration">
-        <Configuration {cameras} {config} canRecord={can_record} canDetect={can_detect} />
+      <TabsPanel value="configuration"><pre>{config}</pre></TabsPanel>
+      <TabsPanel value="appearance">
+        <Choice label="Appearance" options={themes} bind:value={theme.value} />
       </TabsPanel>
+      <TabsPanel value="keys"><Keys /></TabsPanel>
     </Tabs>
   </div>
 </Layout>
 
 <style>
   .settings {
-    max-width: 60rem;
-    margin-inline: auto;
+    max-width: 62.5rem;
+    margin: 0.75rem auto 2rem;
   }
 
   .settings :global([data-slot="tabs-list"]) {
     display: flex;
-    gap: 1.25rem;
-    margin-bottom: 1rem;
-    border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-bottom: 1.5rem;
   }
 
   .settings :global([data-slot="tabs-tab"]) {
-    margin-bottom: -1px;
-    padding: 0.5rem 0;
+    min-height: 2rem;
+    padding: 0 0.75rem;
     border: 0;
-    border-bottom: 2px solid transparent;
-    background: none;
-    color: var(--muted);
+    border-radius: var(--radius);
+    background: var(--raised);
+    color: inherit;
     font: inherit;
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
     font-weight: 560;
     cursor: pointer;
   }
 
   .settings :global([data-slot="tabs-tab"]:hover) {
-    color: var(--text);
+    background: color-mix(in oklab, var(--raised), var(--text) 10%);
   }
 
   .settings :global([data-slot="tabs-tab"][aria-selected="true"]) {
-    border-color: var(--accent-line);
-    color: var(--text);
-  }
-
-  .settings :global(section) {
-    margin-bottom: 1.75rem;
-  }
-
-  .settings :global(h2) {
-    margin-bottom: 0.5rem;
-    font-size: 0.875rem;
-    font-weight: 640;
+    background: var(--accent-tint);
+    box-shadow: inset 0 0 0 1px var(--accent-line);
   }
 
   .settings :global(.note) {
-    max-width: 40rem;
     margin-bottom: 0.75rem;
     color: var(--muted);
     font-size: 0.8125rem;
   }
 
-  .settings :global(table) {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.8125rem;
-    font-variant-numeric: tabular-nums;
+  pre {
+    overflow-x: auto;
+    margin: 0;
+    padding: 0.75rem;
+    border-radius: var(--radius);
+    background: var(--panel);
+    font-family: var(--mono);
+    font-size: 0.6875rem;
+    line-height: 1.8;
   }
 
-  .settings :global(:is(th, td)) {
-    padding: 0.45rem 0.75rem 0.45rem 0;
-    border-bottom: 1px solid var(--line);
-    text-align: left;
-    font-weight: inherit;
-  }
-
-  .settings :global(thead th) {
-    color: var(--muted);
-  }
-
-  .settings :global(tbody th) {
-    font-weight: 560;
-  }
-
-  .settings :global(tfoot :is(th, td)) {
-    border-bottom: 0;
-  }
-
-  .settings :global(tfoot :is(th, .number)) {
-    font-weight: 640;
-  }
-
-  .settings :global(:is(th, td).number) {
-    padding-right: 0;
-    text-align: right;
+  @media (max-width: 52rem) {
+    .settings :global([data-slot="tabs-tab"]) {
+      min-height: 2.5rem;
+    }
   }
 </style>

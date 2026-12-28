@@ -38,6 +38,21 @@ test "cameras are read, with passwords from the environment, escaped" {
     assert settings.cameras[0].url == "rtsp://me:p%40ss%2Fword@192.0.2.10/stream"
 }
 
+fn ids(config: str) -> Vec<str> needs { std.test.Asserts } {
+    let .Ok(settings) = load_from([FILE], config) else { return [] }
+    settings.cameras.map({ c => c.camera.id.clone() })
+}
+
+test "the main camera comes first" {
+    let camera = "[[cameras]]\nurl = \"rtsp://192.0.2.10/\"\n"
+    let (a, b, c) = ("${camera}id = \"a\"\n", "${camera}id = \"b\"\n", "${camera}id = \"c\"\n")
+    assert ids("$a$b$c") == ["a", "b", "c"]
+    assert ids("$a$b${c}main = true\n") == ["c", "a", "b"]
+    assert ids("$a${b}main = false\n") == ["a", "b"]
+    assert load_from([FILE], "${a}main = true\n${b}main = true\n").is_err()
+    assert load_from([FILE], "${a}main = 1\n").is_err()
+}
+
 test "a missing password names its variable" {
     let .Err(Invalid { message }) = load_from([FILE, ("CAM_USER", "me")], PORCH) else { assert false; return }
     assert message.contains("CAM_PASSWORD")

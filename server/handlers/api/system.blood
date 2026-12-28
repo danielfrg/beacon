@@ -21,6 +21,8 @@ struct CameraStatus {
     id: str,
     /// Whether it sends pictures.
     is_connected: bool,
+    /// When the last one is from. `.None` when there was none since Beacon started.
+    last_picture: Option<i64>,
 }
 
 pub fn status() -> Status
@@ -32,7 +34,10 @@ pub fn status() -> Status
         now: std.sys.Clock.wall().ns / 1_000_000,
         started: beacon.services.Status.started(),
         cameras: beacon.services.Cameras.list().map({ c =>
-            CameraStatus { id: c.id.clone(), is_connected: beacon.services.Pictures.has(c.id) }
+            CameraStatus {
+                id: c.id.clone(), is_connected: beacon.services.Pictures.is_current(c.id),
+                last_picture: beacon.services.Pictures.time_of(c.id),
+            }
         }),
         detector: beacon.services.Status.detector(),
         processes: beacon.system.processes(),

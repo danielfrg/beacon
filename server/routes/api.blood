@@ -11,14 +11,22 @@ pub service Api {
     @http.get(path: "/cameras/{id}/picture")
     fn picture(id: str) -> http.Response fails { std.NotFound }
 
-    /// What was recorded, oldest first. The minute being recorded isn't there yet.
+    /// The last picture of a camera that isn't sending any now, as a JPEG, with when it is from in
+    /// `Beacon-Time`, in milliseconds since 1970. 404 when there was none since Beacon started.
+    @http.get(path: "/cameras/{id}/last-picture")
+    fn last_picture(id: str) -> http.Response fails { std.NotFound }
+
+    /// What was recorded, oldest first. The minute being recorded isn't there yet. With `since`, in
+    /// milliseconds since 1970, only what ends after it, and with `until` only what starts before it.
     @http.get(path: "/cameras/{id}/recordings")
-    fn recordings(id: str) -> Vec<beacon.recordings.Clip> fails { std.NotFound }
+    @http.query_params(since, until)
+    fn recordings(id: str, since: Option<u64>, until: Option<u64>) -> Vec<beacon.recordings.Clip> fails { std.NotFound }
 
     /// When something moved, oldest first, as far back as there are recordings. Motion that goes on
-    /// is there within a minute.
+    /// is there within a minute. `since` is the same as for recordings.
     @http.get(path: "/cameras/{id}/motion")
-    fn motion(id: str) -> Vec<beacon.motion.Motion> fails { std.NotFound }
+    @http.query_params(since)
+    fn motion(id: str, since: Option<u64>) -> Vec<beacon.motion.Motion> fails { std.NotFound }
 
     /// How much moved on a day in UTC, like `2026-01-31`: an amount for each ten seconds in which
     /// something did, oldest first.

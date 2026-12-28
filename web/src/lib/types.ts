@@ -48,7 +48,8 @@ export interface Switches {
 export interface Status {
   now: number;
   started: number;
-  cameras: { id: string; is_connected: boolean }[];
+  /** `last_picture` is null when there was none since Beacon started. */
+  cameras: { id: string; is_connected: boolean; last_picture: number | null }[];
   detector: {
     state: "off" | "starting" | "running" | "failed";
     device: string;

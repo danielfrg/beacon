@@ -1,28 +1,61 @@
 namespace beacon.services
 
-/// The newest picture of each camera, as a JPEG.
+/// A picture, as a JPEG, and when it is from, in milliseconds since 1970.
+pub struct LastPicture { jpeg: Vec<u8>, time: i64 }
+
+/// The newest picture of each camera, as a JPEG. The last one of a camera that stopped is kept, apart from
+/// those that are live, so an old one is never shown as if it were.
 pub shareable service Pictures {
     /// Fails when the camera isn't sending any.
     fn latest(id: str) -> Vec<u8> fails { std.NotFound }
-    fn has(id: str) -> bool
-    fn put(id: str, move picture: Vec<u8>)
-    /// Forgets the camera's picture, so an old one is never shown as if it were live.
-    fn remove(id: str)
+    /// The same, also when the camera stopped. Fails when it never sent any.
+    fn last(id: str) -> LastPicture fails { std.NotFound }
+    /// Whether the camera is sending pictures.
+    fn is_current(id: str) -> bool
+    /// When the last picture is from.
+    fn time_of(id: str) -> Option<i64>
+    fn put(id: str, move jpeg: Vec<u8>)
+    /// The camera doesn't send any more.
+    fn stop(id: str)
 }
 
-pub layer Pictures.InMemory: Pictures {
-    let pictures: std.sync.Shared<std.sync.Mutex<Map<str, Vec<u8>>>> =
-        std.sync.Shared.new_mutex<Map<str, Vec<u8>>>(Map.new())
+struct Kept { jpeg: Vec<u8>, time: i64, is_current: bool }
+
+pub layer Pictures.InMemory: Pictures needs { std.sys.Clock } {
+    let pictures: std.sync.Shared<std.sync.Mutex<Map<str, Kept>>> =
+        std.sync.Shared.new_mutex<Map<str, Kept>>(Map.new())
 
     fn latest(id: str) -> Vec<u8> fails { std.NotFound } {
-        let picture: Option<Vec<u8>> = std.sync.Shared.with_mutex(pictures, { mut p => p.lookup(id) })
-        picture ?? fail std.NotFound {}
+        let kept: Option<Kept> = std.sync.Shared.with_mutex(pictures, { mut p => p.lookup(id) })
+        let .Some(k) = kept else { fail std.NotFound {} }
+        if !k.is_current { fail std.NotFound {} }
+        k.jpeg.clone()
     }
-    fn has(id: str) -> bool { std.sync.Shared.with_mutex(pictures, { mut p => p.contains(id) }) }
-    fn put(id: str, move picture: Vec<u8>) {
-        std.sync.Shared.with_mutex(pictures, { mut p => p.insert(id.clone(), move picture) })
+    fn last(id: str) -> LastPicture fails { std.NotFound } {
+        let kept: Option<Kept> = std.sync.Shared.with_mutex(pictures, { mut p => p.lookup(id) })
+        let .Some(k) = kept else { fail std.NotFound {} }
+        LastPicture { jpeg: k.jpeg.clone(), time: k.time }
     }
-    fn remove(id: str) {
-        std.sync.Shared.with_mutex(pictures, { mut p => { let _ = p.remove(id) } })
+    fn is_current(id: str) -> bool {
+        std.sync.Shared.with_mutex(pictures, { mut p => {
+            let kept = p.get(id) ?? return false
+            kept.is_current
+        } })
+    }
+    fn time_of(id: str) -> Option<i64> {
+        std.sync.Shared.with_mutex(pictures, { mut p => {
+            let kept = p.get(id) ?? return .None
+            .Some(kept.time)
+        } })
+    }
+    fn put(id: str, move jpeg: Vec<u8>) {
+        let time = std.sys.Clock.wall().ns / 1_000_000
+        std.sync.Shared.with_mutex(pictures, { mut p => p.insert(id.clone(), Kept { jpeg: move jpeg, time, is_current: true }) })
+    }
+    fn stop(id: str) {
+        std.sync.Shared.with_mutex(pictures, { mut p =>
+            let .Some(k) = p.remove(id) else { return }
+            p.insert(id.clone(), Kept { is_current: false, ..k })
+        })
     }
 }

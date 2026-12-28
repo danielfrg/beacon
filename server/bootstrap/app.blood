@@ -14,9 +14,6 @@ pub layer WebHandlers: beacon.routes.Web
     fn camera(id: str, req: http.Request) -> http.Response fails { std.NotFound } {
         beacon.handlers.cameras.show(req, id)?
     }
-    fn history(id: str, req: http.Request) -> http.Response fails { std.NotFound } {
-        beacon.handlers.history.show(req, id)?
-    }
     fn events(req: http.Request) -> http.Response { beacon.handlers.events.index(req) }
     fn settings(req: http.Request) -> http.Response { beacon.handlers.settings.show(req) }
     fn asset(file: str) -> http.Response fails { std.NotFound } { beacon.handlers.assets.show(file)? }
@@ -33,11 +30,12 @@ pub layer ApiHandlers: beacon.routes.Api
     } {
     fn cameras() -> Vec<beacon.cameras.Camera> { beacon.handlers.api.cameras.index() }
     fn picture(id: str) -> http.Response fails { std.NotFound } { beacon.handlers.api.cameras.picture(id)? }
-    fn recordings(id: str) -> Vec<beacon.recordings.Clip> fails { std.NotFound } {
-        beacon.handlers.api.recordings.index(id)?
+    fn last_picture(id: str) -> http.Response fails { std.NotFound } { beacon.handlers.api.cameras.last_picture(id)? }
+    fn recordings(id: str, since: Option<u64>, until: Option<u64>) -> Vec<beacon.recordings.Clip> fails { std.NotFound } {
+        beacon.handlers.api.recordings.index(id, since, until)?
     }
-    fn motion(id: str) -> Vec<beacon.motion.Motion> fails { std.NotFound } {
-        beacon.handlers.api.recordings.motion(id)?
+    fn motion(id: str, since: Option<u64>) -> Vec<beacon.motion.Motion> fails { std.NotFound } {
+        beacon.handlers.api.recordings.motion(id, since)?
     }
     fn activity(id: str, day: str) -> Vec<beacon.motion.Activity> fails { std.NotFound } {
         beacon.handlers.api.recordings.activity(id, day)?

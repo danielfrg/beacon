@@ -34,11 +34,11 @@ actor RequestLimiter {
 @MainActor
 final class LatestPictures {
     static let shared = LatestPictures()
-    private var pictures: [Camera: UIImage] = [:]
-    subscript(camera: Camera) -> UIImage? {
-        get { pictures[camera] }
-        set { pictures[camera] = newValue }
-    }
+    private var pictures: [Camera: (image: UIImage, time: Date?)] = [:]
+
+    subscript(camera: Camera) -> UIImage? { pictures[camera]?.image }
+    func time(of camera: Camera) -> Milliseconds? { pictures[camera]?.time.map { $0.timeIntervalSince1970 * 1000 } }
+    func set(_ image: UIImage, for camera: Camera, from time: Date?) { pictures[camera] = (image, time) }
 }
 
 /// Keeps one camera's latest snapshot fresh by polling while started.
@@ -46,6 +46,7 @@ final class LatestPictures {
 @Observable
 final class SnapshotModel {
     typealias Fetch = @Sendable (Camera) async throws -> UIImage
+    typealias FetchLast = @Sendable (Camera) async throws -> (image: UIImage, time: Date?)
 
     static let freshWindow: TimeInterval = 10
     nonisolated static func interval(lowPower: Bool) -> TimeInterval { lowPower ? 10 : 2 }
@@ -53,11 +54,12 @@ final class SnapshotModel {
     private(set) var image: UIImage?
     private(set) var lastUpdated: Date?
     private(set) var isFresh = false
-    /// True while fetches are failing and there is no image to show yet.
+    /// True while fetches are failing.
     private(set) var hasFailed = false
 
     private let camera: Camera
     private let fetch: Fetch
+    private let fetchLast: FetchLast?
     private let now: () -> Date
     private let interval: () -> TimeInterval
     private let sleep: (TimeInterval) async -> Void
@@ -65,11 +67,13 @@ final class SnapshotModel {
 
     init(camera: Camera,
          fetch: @escaping Fetch,
+         fetchLast: FetchLast? = nil,
          now: @escaping () -> Date = { Date() },
          interval: @escaping () -> TimeInterval = { SnapshotModel.interval(lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled) },
          sleep: @escaping (TimeInterval) async -> Void = { try? await Task.sleep(for: .seconds($0)) }) {
         self.camera = camera
         self.fetch = fetch
+        self.fetchLast = fetchLast
         self.now = now
         self.interval = interval
         self.sleep = sleep
@@ -80,8 +84,17 @@ final class SnapshotModel {
         { camera in
             let data = try await RequestLimiter.shared.run { try await api.picture(camera) }
             guard let image = await EventPictures.decode(data, largestSide: 1280) else { throw BeaconError.invalidResponse }
-            await MainActor.run { LatestPictures.shared[camera] = image }
+            await MainActor.run { LatestPictures.shared.set(image, for: camera, from: Date()) }
             return image
+        }
+    }
+
+    static func lastFetcher(api: BeaconAPI) -> FetchLast {
+        { camera in
+            let last = try await RequestLimiter.shared.run { try await api.lastPicture(camera) }
+            guard let image = await EventPictures.decode(last.data, largestSide: 1280) else { throw BeaconError.invalidResponse }
+            await MainActor.run { LatestPictures.shared.set(image, for: camera, from: last.time?.date) }
+            return (image, last.time?.date)
         }
     }
 
@@ -108,6 +121,11 @@ final class SnapshotModel {
             hasFailed = false
         } else if !Task.isCancelled {
             hasFailed = true
+            // The server can know one from before the app was opened.
+            if image == nil, let last = try? await fetchLast?(camera), !Task.isCancelled {
+                image = last.image
+                lastUpdated = last.time
+            }
         }
         isFresh = lastUpdated.map { now().timeIntervalSince($0) < Self.freshWindow } ?? false
     }

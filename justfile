@@ -7,14 +7,14 @@ default:
 install:
     cd web && pnpm install --frozen-lockfile
 
-# Server and web client, both updating on changes (just dev 9000 for another port)
-dev port="8080":
+# Server and web client, both updating on changes (just dev 9000 5174 for other ports)
+dev port="8080" vite="5173":
     #!/usr/bin/env bash
     trap 'kill $(jobs -p) 2>/dev/null; wait' EXIT
     trap 'exit 0' INT TERM
-    (cd web && exec node_modules/.bin/vite --clearScreen false --logLevel warn) &
+    (cd web && BEACON_VITE_PORT={{vite}} exec node_modules/.bin/vite --clearScreen false --logLevel warn) &
     cd server
-    BEACON_PORT={{port}} BEACON_VITE=http://localhost:5173 \
+    BEACON_PORT={{port}} BEACON_VITE=http://localhost:{{vite}} \
         watchexec --restart --exts blood -- blood run &
     # Stop both when one stops.
     while [ "$(jobs -pr | wc -l)" -eq 2 ]; do sleep 0.5; done

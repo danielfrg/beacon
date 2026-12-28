@@ -22,7 +22,7 @@ the server with Inertia; the others use the JSON API. Both are defined in `serve
 5. [x] Real cameras, from a configuration file, with a picture about every second.
 6. [x] Live video, as fragmented MP4 over HTTP, with sound.
 7. [x] Recording, all the time, with limits on age and size.
-8. [x] Watching the recordings: a history page for each camera, with a timeline.
+8. [x] Watching the recordings: a timeline on each camera's page.
 
 9. [x] Motion, without a model: found in the camera's small stream, kept next to the recordings and
    shown on the timeline, with bars for how much moved.
@@ -80,7 +80,7 @@ Useful for most homes:
 Nice to have:
 
 - Changing all settings in the web client, for good.
-- Small previews while moving along the timeline, and time-lapses.
+- Time-lapses.
 - Searching the recordings for motion in one part of the picture.
 - WebRTC, with less delay and talking through the camera.
 - Passing cameras on over RTSP, so that they have only one connection.

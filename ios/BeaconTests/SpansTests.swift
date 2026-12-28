@@ -25,6 +25,16 @@ final class SpansTests: XCTestCase {
         XCTAssertNil(clips.after(300_000))
     }
 
+    func testGaps() {
+        XCTAssertFalse(clips.isGap(5))
+        XCTAssertFalse(clips.isGap(60_200), "cameras take a moment between two")
+        XCTAssertTrue(clips.isGap(200_000))
+        XCTAssertEqual(clips.before(200_000), clips[1])
+        XCTAssertTrue(clips.isGap(-1))
+        XCTAssertNil(clips.before(-1))
+        XCTAssertTrue([Clip]().isGap(1))
+    }
+
     func testNearest() {
         XCTAssertEqual(clips.nearest(to: 5), 5)
         XCTAssertEqual(clips.nearest(to: -100), 0)

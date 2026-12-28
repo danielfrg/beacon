@@ -74,6 +74,15 @@ struct CameraListView: View {
                     .contextMenu {
                         Button { settingsOf = camera } label: { Label("Camera settings", systemImage: "slider.horizontal.3") }
                     }
+                    .overlay(alignment: .bottomTrailing) {
+                        if let event = events.last(of: camera) {
+                            NavigationLink(value: CameraDestination(camera: camera, at: event.start - CameraModel.before)) {
+                                LastEventChip(event: event)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(10)
+                        }
+                    }
                 }
             }
             .padding(.horizontal, grid.spacing)

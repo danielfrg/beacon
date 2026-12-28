@@ -6,6 +6,8 @@
 [[cameras]]
 id = "front_door"
 name = "Front door"
+# Optional: the one that is shown large, before the others. Without it, that is the first one.
+main = true
 url = "rtsp://{BEACON_CAMERA_USER}:{BEACON_CAMERA_PASSWORD}@192.168.1.100:554/stream"
 # Optional: the camera's second, smaller stream. Motion is looked for in it, for much less work.
 small_url = "rtsp://{BEACON_CAMERA_USER}:{BEACON_CAMERA_PASSWORD}@192.168.1.100:554/small"

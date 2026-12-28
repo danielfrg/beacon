@@ -107,6 +107,19 @@ final class SnapshotModelTests: XCTestCase {
         XCTAssertFalse(model.hasFailed, "recovers when a fetch succeeds")
     }
 
+    func testShowsTheLastPictureOfACameraThatSendsNone() async {
+        let model = SnapshotModel(camera: camera, fetch: { _ in throw BeaconError.badStatus(404) },
+                                  fetchLast: { _ in (UIImage(), Date(timeIntervalSince1970: 500)) },
+                                  now: { Date(timeIntervalSince1970: 1000) },
+                                  sleep: { _ in try? await Task.sleep(nanoseconds: 2_000_000) })
+        model.start()
+        await waitUntil { model.image != nil }
+        model.stop()
+        XCTAssertNotNil(model.image)
+        XCTAssertEqual(model.lastUpdated, Date(timeIntervalSince1970: 500))
+        XCTAssertFalse(model.isFresh)
+    }
+
     func testLimiterCapsConcurrency() async throws {
         let limiter = RequestLimiter(limit: 2)
         let counter = Counter()

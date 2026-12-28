@@ -28,6 +28,14 @@ extension Array where Element == Clip {
         return self[index]
     }
 
+    /// The last one that ended before a moment, where there is none at it.
+    func before(_ time: Milliseconds) -> Clip? { lastIndex(startingBy: time).map { self[$0] } }
+
+    /// Whether nothing was recorded there. The moment between two clips isn't a gap.
+    func isGap(_ time: Milliseconds) -> Bool {
+        at(time) == nil && (after(time)?.start ?? .infinity) - (before(time)?.end ?? -.infinity) >= Self.seam
+    }
+
     /// The first clip that starts after a moment.
     func after(_ time: Milliseconds) -> Clip? {
         let next = lastIndex(startingBy: time).map { $0 + 1 } ?? 0

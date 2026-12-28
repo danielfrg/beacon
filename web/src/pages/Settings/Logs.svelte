@@ -27,13 +27,7 @@
   });
 </script>
 
-<p class="note" role="status">
-  {#if isFailing}
-    Beacon doesn't answer. Trying again…
-  {:else}
-    What Beacon said since it started, newest first. Only the last 500 lines are kept.
-  {/if}
-</p>
+{#if isFailing}<p class="note" role="status">Beacon doesn’t answer. Trying again…</p>{/if}
 
 {#if lines}
   <ol>

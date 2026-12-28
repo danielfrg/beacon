@@ -13,7 +13,7 @@ struct CameraSettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    toggle("Camera", "video", \.on)
+                    toggle("Enabled", "video", \.on)
                     toggle("Record", "record.circle", \.record).disabled(switches?.on != true)
                     toggle("Sound", "waveform", \.sound).disabled(switches?.on != true)
                     toggle("Detect", "figure.walk.motion", \.detect).disabled(switches?.on != true)

@@ -2,10 +2,10 @@ namespace beacon.services
 
 /// What was recorded.
 pub service Recordings {
-    /// Oldest first.
-    fn clips(camera: str) -> Vec<beacon.recordings.Clip>
-    /// When something moved, oldest first.
-    fn motion(camera: str) -> Vec<beacon.motion.Motion>
+    /// Those that end after `since` and start before `until`, in milliseconds since 1970, oldest first.
+    fn clips(camera: str, since: i64, until: i64) -> Vec<beacon.recordings.Clip>
+    /// When something moved, if it ended after `since`, oldest first.
+    fn motion(camera: str, since: i64) -> Vec<beacon.motion.Motion>
     /// How much moved on a day in UTC, like `2026-01-31`, oldest first.
     fn activity(camera: str, day: str) -> Vec<beacon.motion.Activity> fails { std.NotFound }
     /// The events that started on a day in UTC, oldest first.
@@ -22,13 +22,13 @@ pub service Recordings {
 
 /// The recordings in the configured folder. None when nothing is recorded.
 pub layer Recordings.In(settings: Option<beacon.recordings.Settings>): Recordings needs { std.sys.Fs, std.sys.Clock } {
-    fn clips(camera: str) -> Vec<beacon.recordings.Clip> {
+    fn clips(camera: str, since: i64, until: i64) -> Vec<beacon.recordings.Clip> {
         let .Some(s) = settings else { return [] }
-        beacon.recordings.clips(s, camera) ?? []
+        beacon.recordings.clips(s, camera, since, until) ?? []
     }
-    fn motion(camera: str) -> Vec<beacon.motion.Motion> {
+    fn motion(camera: str, since: i64) -> Vec<beacon.motion.Motion> {
         let .Some(s) = settings else { return [] }
-        beacon.recordings.motion(s, camera) ?? []
+        beacon.recordings.motion(s, camera, since) ?? []
     }
     fn activity(camera: str, day: str) -> Vec<beacon.motion.Activity> fails { std.NotFound } {
         let .Some(s) = settings else { return [] }

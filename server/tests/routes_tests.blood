@@ -16,10 +16,10 @@ layer TestFiles: beacon.services.WebFiles {
 }
 
 layer TestRecordings: beacon.services.Recordings {
-    fn clips(_camera: str) -> Vec<beacon.recordings.Clip> {
+    fn clips(_camera: str, _since: i64, _until: i64) -> Vec<beacon.recordings.Clip> {
         [beacon.recordings.Clip { file: "2026-01-05T10-00-00.mp4", start: 1000, end: 2000 }]
     }
-    fn motion(_camera: str) -> Vec<beacon.motion.Motion> { [beacon.motion.Motion { start: 1200, end: 1500 }] }
+    fn motion(_camera: str, _since: i64) -> Vec<beacon.motion.Motion> { [beacon.motion.Motion { start: 1200, end: 1500 }] }
     fn activity(_camera: str, day: str) -> Vec<beacon.motion.Activity> fails { std.NotFound } {
         if day == "2026-01-05" { [beacon.motion.Activity { time: 10_000, amount: 83 }] } else { fail std.NotFound {} }
     }
@@ -108,8 +108,13 @@ test "a camera's newest picture is a JPEG no cache keeps" {
         assert res.content_type == "image/jpeg"
         assert res.header("Cache-Control") == .Some("no-store")
         assert res.body == .Bytes([3, 4])
-        beacon.services.Pictures.remove("porch")
+        beacon.services.Pictures.stop("porch")
         assert http.call(.Get, "/api/cameras/porch/picture").status == 404
+        let last = http.call(.Get, "/api/cameras/porch/last-picture")
+        assert last.status == 200
+        assert last.body == .Bytes([3, 4])
+        assert last.header("Beacon-Time") is .Some(_)
+        assert http.call(.Get, "/api/cameras/attic/last-picture").status == 404
     }
 }
 
@@ -125,7 +130,7 @@ test "a camera has its own page" {
     provide { TestApp } {
         let res = http.call(.Get, "/cameras/porch", VISIT)
         assert res.status == 200
-        assert res.body == .Text(r#"{"component":"Cameras/Show","props":{"camera":{"id":"porch","name":"Porch","can_move":true}},"url":"/cameras/porch","version":"v1"}"#)
+        assert res.body == .Text(r#"{"component":"Cameras/Show","props":{"camera":{"id":"porch","name":"Porch","can_move":true},"cameras":[{"id":"porch","name":"Porch","can_move":true}]},"url":"/cameras/porch","version":"v1"}"#)
     }
 }
 
@@ -189,6 +194,8 @@ test "recordings are listed, and sent in pieces" {
         std.sys.write_text("/rec.mp4", "0123456789")?
         let list = http.call(.Get, "/api/cameras/porch/recordings")
         assert list.body == .Text(r#"[{"file":"2026-01-05T10-00-00.mp4","start":1000,"end":2000}]"#)
+        assert http.call(.Get, "/api/cameras/porch/recordings?since=500&until=900").status == 200
+        assert http.call(.Get, "/api/cameras/porch/recordings?since=never").status == 400
         assert http.call(.Get, "/api/cameras/attic/recordings").status == 404
 
         let url = "/api/cameras/porch/recordings/2026-01-05T10-00-00.mp4"
@@ -283,7 +290,7 @@ test "nothing can be recorded without a folder for it" {
 test "the status says how things are" {
     provide { TestApp } {
         let .Text(before) = http.call(.Get, "/api/status").body else { assert false; return }
-        assert before.contains(r#""cameras":[{"id":"porch","is_connected":false}]"#)
+        assert before.contains(r#""cameras":[{"id":"porch","is_connected":false,"last_picture":null}]"#)
         assert before.contains(r#""storage":null"#)
         beacon.services.Pictures.put("porch", [1])
         beacon.services.Status.set_detector("running", "cpu")
@@ -361,17 +368,7 @@ test "only recordings can be asked for" {
         for bad in ["../../etc/passwd", "..", "", "notes.txt", "2026-01-05T10-00-00.mp4/.."] {
             assert (try beacon.services.Recordings.path("porch", bad)).is_err()
         }
-        assert beacon.services.Recordings.clips("porch").is_empty()
-    }
-}
-
-test "a camera has a page with its history" {
-    provide { TestApp } {
-        let res = http.call(.Get, "/cameras/porch/history", VISIT)
-        assert res.status == 200
-        let .Text(body) = res.body else { assert false; return }
-        assert body.contains("Cameras/History")
-        assert http.call(.Get, "/cameras/attic/history", VISIT).status == 404
+        assert beacon.services.Recordings.clips("porch", 0, 1).is_empty()
     }
 }
 

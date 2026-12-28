@@ -194,9 +194,8 @@
     container-type: size;
   }
 
-  /* It grows first, up to its largest width, and the events get the rest. */
   .wall {
-    flex: 999 1 0;
+    flex: 1;
     min-width: 0;
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -248,9 +247,11 @@
     white-space: nowrap;
   }
 
-  /* All of the width that the cameras leave. */
+  /* One column at the edge. What the cameras don't need stays empty. */
   aside {
-    flex: 1 0 16.5rem;
+    flex: none;
+    width: 20rem;
+    margin-left: auto;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -278,10 +279,6 @@
   }
 
   ul {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
-    align-content: start;
-    column-gap: 0.75rem;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
@@ -367,6 +364,7 @@
     }
 
     aside {
+      width: auto;
       margin-top: 1rem;
     }
 

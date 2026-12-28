@@ -350,8 +350,13 @@
     cursor: grabbing;
   }
 
+  /* The keyboard moves the line, so that is what shows the focus. */
   .timeline:focus-visible {
-    outline-offset: -2px;
+    outline: none;
+  }
+
+  .timeline:focus-visible .line span {
+    outline: 2px solid var(--text);
   }
 
   .timeline > * {

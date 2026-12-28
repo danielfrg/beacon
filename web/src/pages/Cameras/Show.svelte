@@ -14,6 +14,7 @@
 <Layout>
   {#snippet heading()}
     <h1>{camera.name}</h1>
+    <span>Live</span>
   {/snippet}
   {#snippet tools()}
     <nav>

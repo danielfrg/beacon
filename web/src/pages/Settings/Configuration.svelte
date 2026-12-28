@@ -1,5 +1,7 @@
 <script lang="ts">
+  import Choice from "../../components/Choice.svelte";
   import Toggle from "../../components/Toggle.svelte";
+  import { theme, themes } from "../../lib/theme.svelte";
   import type { Camera, Switches } from "../../lib/types";
 
   let {
@@ -43,6 +45,12 @@
     }
   }
 </script>
+
+<section>
+  <h2>Appearance</h2>
+  <p class="note">Only for this browser. System is light or dark like the rest of your device.</p>
+  <Choice label="Appearance" options={themes} bind:value={theme.value} />
+</section>
 
 <section>
   <h2>Cameras</h2>

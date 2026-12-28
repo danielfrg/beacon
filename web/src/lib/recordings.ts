@@ -70,6 +70,41 @@ export function clipAt(clips: Clip[], at: number): Clip | undefined {
   return clip && at < clip.end ? clip : undefined;
 }
 
+/** Like `clipAt`, but the short seam after a clip still belongs to it. */
+export const clipNear = (clips: Clip[], at: number) =>
+  clipAt(clips, at) ?? clipAt(clips, at - SEAM);
+
+/** The days with recordings where the user is, like `2026-01-31`, oldest first. */
+export function daysOf(spans: Span[]): string[] {
+  const days = new Set<string>();
+  for (const { start, end } of spans) {
+    // Noon, because days with a clock change aren't 24 hours long.
+    for (let noon = new Date(start).setHours(12, 0, 0, 0); dayOf(noon) <= dayOf(end); ) {
+      days.add(dayOf(noon));
+      noon = new Date(noon).setDate(new Date(noon).getDate() + 1);
+    }
+  }
+  return [...days];
+}
+
+/**
+ * `at`, or the closest recorded moment on the same day: the start of what comes after it, or the last
+ * minute of what came before, so that there is something to watch.
+ */
+export function nearestOnDay(spans: Span[], at: number): number | undefined {
+  const from = new Date(at).setHours(0, 0, 0, 0);
+  const to = new Date(at).setHours(24, 0, 0, 0);
+  let best: number | undefined;
+  for (const span of spans) {
+    const [start, end] = [Math.max(span.start, from), Math.min(span.end, to)];
+    if (start >= end) continue;
+    if (start <= at && at < end) return at;
+    const time = start > at ? start : Math.max(start, end - 60_000);
+    if (best === undefined || Math.abs(time - at) < Math.abs(best - at)) best = time;
+  }
+  return best;
+}
+
 /** `at`, or the closest moment after it that was recorded, or else the end of the last clip. */
 export function nearest(clips: Clip[], at: number): number | undefined {
   if (clipAt(clips, at)) return at;

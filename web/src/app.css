@@ -36,10 +36,12 @@
   line-height: 1.45;
   background: var(--bg);
   color: var(--text);
+  /* Pages with and without a scroll bar are as wide as each other. */
+  scrollbar-gutter: stable;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Chosen with the switch in the header. Without it, the system decides. */
+/* Chosen in the settings. Without it, the system decides. */
 :root[data-theme="Light"] {
   color-scheme: light;
 }

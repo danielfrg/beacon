@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Link } from "@inertiajs/svelte";
   import Choice from "../../components/Choice.svelte";
+  import DayChoice from "../../components/DayChoice.svelte";
   import Layout from "../../components/Layout.svelte";
   import Player from "../../components/Player.svelte";
   import SoundButton from "../../components/SoundButton.svelte";
@@ -9,16 +10,18 @@
   import Zoom from "../../components/Zoom.svelte";
   import {
     daysBetween,
+    daysOf,
     download,
     loadActivity,
     loadClips,
     loadEvents,
     loadMotion,
     nearest,
+    nearestOnDay,
     spansOf,
     type Span,
   } from "../../lib/recordings";
-  import { dayOf, formatDay, formatLength, formatTime, onDay } from "../../lib/time";
+  import { formatLength, formatTime, onDay } from "../../lib/time";
   import type { Activity, Camera, CameraEvent, Clip, Motion } from "../../lib/types";
 
   let { camera, cameras }: { camera: Camera; cameras: Camera[] } = $props();
@@ -46,6 +49,7 @@
   let screen: HTMLElement | undefined = $state();
 
   const spans = $derived(spansOf(clips));
+  const recordedDays = $derived(daysOf(spans));
   const scale = $derived(FARTHEST * (CLOSEST / FARTHEST) ** (zoom / 100));
   const path = $derived(`/cameras/${encodeURIComponent(camera.id)}`);
 
@@ -152,6 +156,12 @@
     if (found !== undefined) player?.seek(found);
   }
 
+  /** Goes to the same time on another day, or as close to it as there are recordings that day. */
+  function goToDay(day: string) {
+    const time = onDay(at, day);
+    goTo(nearestOnDay(spans, time) ?? time);
+  }
+
   let wasPlaying = false;
   let scrubbing = $state(false);
 
@@ -198,7 +208,7 @@
 <Layout fill>
   {#snippet heading()}
     <h1>{camera.name}</h1>
-    <span class="subtitle">History</span>
+    <span>History</span>
   {/snippet}
   {#snippet tools()}
     <nav>
@@ -225,19 +235,7 @@
 
     {#if clips.length > 0}
       <section class="time" aria-label="Timeline">
-        <label class="day">
-          <span>{formatDay(at)}</span>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5" /></svg>
-          <input
-            type="date"
-            aria-label="Day"
-            value={dayOf(at)}
-            min={dayOf(clips[0]!.start)}
-            max={dayOf(now)}
-            onclick={(event) => event.currentTarget.showPicker?.()}
-            onchange={(event) => event.currentTarget.value && goTo(onDay(at, event.currentTarget.value))}
-          />
-        </label>
+        <DayChoice {at} {now} days={recordedDays} onchoose={goToDay} />
         <Zoom bind:value={zoom} />
         <div class="scale">
           <Timeline
@@ -353,11 +351,6 @@
 </Layout>
 
 <style>
-  .subtitle {
-    color: var(--muted);
-    font-size: 0.875rem;
-  }
-
   /* Panels next to each other, with a line between them. */
   .history {
     display: flex;
@@ -416,40 +409,6 @@
 
   .time > :global(.zoom) {
     padding: 0.25rem 0.35rem;
-  }
-
-  .day {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.5rem 0.6rem 0.5rem 0.75rem;
-    border-bottom: 1px solid var(--line);
-    font-size: 0.8125rem;
-    font-weight: 560;
-  }
-
-  .day:hover {
-    background: var(--raised);
-  }
-
-  .day:focus-within {
-    outline: 2px solid var(--accent-line);
-    outline-offset: -2px;
-  }
-
-  .day svg {
-    width: 1rem;
-    height: 1rem;
-  }
-
-  /* The day is written our way, and a click anywhere opens the browser's calendar. */
-  .day input {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    opacity: 0;
-    cursor: pointer;
   }
 
   .scale {

@@ -1,7 +1,7 @@
 <script lang="ts">
   // Plays the clips of a camera as if they were one long video. While one of the two videos is
   // shown, the other gets the next clip ready.
-  import { clipAt } from "../lib/recordings";
+  import { clipNear } from "../lib/recordings";
   import { sound } from "../lib/sound.svelte";
   import type { Clip } from "../lib/types";
 
@@ -39,9 +39,12 @@
   }
 
   async function show(time: number) {
-    const clip = clipAt(clips, time);
+    const clip = clipNear(clips, time);
     if (!clip) {
-      problem = "Nothing was recorded here";
+      // Clips show up when their minute is over.
+      const newest = clips.at(-1)?.end ?? 0;
+      const isRecording = time > newest && Date.now() - newest < 150_000;
+      problem = isRecording ? "Still being recorded" : "Nothing was recorded here";
       videos[shown]?.pause();
       return;
     }
@@ -150,7 +153,7 @@
   {#each [0, 1] as index (index)}
     <video
       bind:this={videos[index]}
-      class={{ shown: shown === index }}
+      class={{ shown: shown === index && !problem }}
       muted={!sound.on || shown !== index}
       playsinline
       preload="auto"
@@ -183,10 +186,11 @@
   }
 
   p {
-    z-index: 1;
-    padding: 0.4rem 0.9rem;
-    border-radius: var(--radius);
-    background: var(--raised);
-    font-size: 0.8125rem;
+    padding: 1rem;
+    font-size: clamp(1.25rem, 3vw, 2.25rem);
+    font-weight: 640;
+    line-height: 1.2;
+    text-align: center;
+    text-wrap: balance;
   }
 </style>

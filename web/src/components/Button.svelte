@@ -75,6 +75,10 @@
     color: var(--on-accent);
   }
 
+  button[aria-pressed="true"]:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--accent), var(--text) 10%);
+  }
+
   button:disabled {
     opacity: 0.4;
     cursor: default;

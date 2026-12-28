@@ -13,7 +13,7 @@ struct RootView: View {
     var body: some View {
         TabView(selection: $page) {
             Tab("Cameras", systemImage: "video.fill", value: Page.cameras) {
-                stack { CameraListView { page = .settings } }
+                stack { CameraListView(openSettings: { page = .settings }, openEvents: { page = .events }) }
             }
             Tab("Events", systemImage: "figure.walk.motion", value: Page.events) {
                 stack { EventsView() }

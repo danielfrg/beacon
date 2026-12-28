@@ -48,7 +48,7 @@ final class SnapshotModelTests: XCTestCase {
         await waitUntil { box.fetches >= 3 }
         model.stop()
         XCTAssertGreaterThanOrEqual(box.fetches, 3)
-        XCTAssertEqual(Set(box.sleeps), [2])
+        XCTAssertEqual(Set(box.sleeps), [1])
         XCTAssertNotNil(model.image)
     }
 
@@ -81,7 +81,7 @@ final class SnapshotModelTests: XCTestCase {
     }
 
     func testLowPowerUsesSlowInterval() async {
-        XCTAssertEqual(SnapshotModel.interval(lowPower: false), 2)
+        XCTAssertEqual(SnapshotModel.interval(lowPower: false), 1)
         XCTAssertEqual(SnapshotModel.interval(lowPower: true), 10)
         let box = Box()
         box.lowPower = true

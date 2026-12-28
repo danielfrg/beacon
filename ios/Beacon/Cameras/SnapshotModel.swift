@@ -49,7 +49,7 @@ final class SnapshotModel {
     typealias FetchLast = @Sendable (Camera) async throws -> (image: UIImage, time: Date?)
 
     static let freshWindow: TimeInterval = 10
-    nonisolated static func interval(lowPower: Bool) -> TimeInterval { lowPower ? 10 : 2 }
+    nonisolated static func interval(lowPower: Bool) -> TimeInterval { lowPower ? 10 : 1 }
 
     private(set) var image: UIImage?
     private(set) var lastUpdated: Date?

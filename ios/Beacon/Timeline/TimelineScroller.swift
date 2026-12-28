@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// Lets the user move through time with the scrolling of iOS. It draws nothing: an offset of zero is now, and
-/// further down is longer ago.
+/// further down is longer ago. Across, now is at the right end, and further left is longer ago.
 struct TimelineScroller: UIViewRepresentable {
+    var axis = Axis.vertical
     let at: Milliseconds
     let now: Milliseconds
     let oldest: Milliseconds
@@ -14,10 +15,14 @@ struct TimelineScroller: UIViewRepresentable {
     let onTap: (CGPoint) -> Void
 
     func makeUIView(context: Context) -> UIScrollView {
-        let view = UIScrollView()
+        let view = Scroller()
+        // Where now is depends on the size when it is across.
+        view.onResize = { [weak view, coordinator = context.coordinator] in view.map(coordinator.resized) }
         view.delegate = context.coordinator
         view.showsVerticalScrollIndicator = false
-        view.alwaysBounceVertical = true
+        view.showsHorizontalScrollIndicator = false
+        view.alwaysBounceVertical = axis == .vertical
+        view.alwaysBounceHorizontal = axis == .horizontal
         view.scrollsToTop = false
         view.contentInsetAdjustmentBehavior = .never
         view.panGestureRecognizer.maximumNumberOfTouches = 1
@@ -30,6 +35,18 @@ struct TimelineScroller: UIViewRepresentable {
     func updateUIView(_ view: UIScrollView, context: Context) { context.coordinator.update(view, self) }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Scroller: UIScrollView {
+        var onResize: () -> Void = {}
+        private var known = CGSize.zero
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard known != bounds.size else { return }
+            known = bounds.size
+            onResize()
+        }
+    }
 
     @MainActor
     final class Coordinator: NSObject, UIScrollViewDelegate {
@@ -48,17 +65,33 @@ struct TimelineScroller: UIViewRepresentable {
             let isZoomed = parent.scale != self.parent.scale
             self.parent = parent
             if isScrolling, !isZoomed { return }
+            place(view)
+        }
+
+        func resized(_ view: UIScrollView) {
+            if parent.axis == .horizontal { place(view) }
+        }
+
+        private func place(_ view: UIScrollView) {
             isUpdating = true
             zero = parent.now
-            view.contentSize = CGSize(
-                width: view.bounds.width, height: view.bounds.height + max(0, zero - parent.oldest) / parent.scale)
-            let offset = max(0, (zero - parent.at) / parent.scale)
-            if abs(view.contentOffset.y - offset) > 0.01 { view.contentOffset = CGPoint(x: 0, y: offset) }
+            let length = max(0, zero - parent.oldest) / parent.scale
+            let back = max(0, (zero - parent.at) / parent.scale)
+            let size = view.bounds.size
+            let isAcross = parent.axis == .horizontal
+            view.contentSize = isAcross ? CGSize(width: size.width + length, height: size.height)
+                                        : CGSize(width: size.width, height: size.height + length)
+            let offset = isAcross ? CGPoint(x: length - back, y: 0) : CGPoint(x: 0, y: back)
+            if abs(view.contentOffset.x - offset.x) + abs(view.contentOffset.y - offset.y) > 0.01 {
+                view.contentOffset = offset
+            }
             isUpdating = false
         }
 
         private func moment(_ view: UIScrollView) -> Milliseconds {
-            min(zero, max(parent.oldest, zero - view.contentOffset.y * parent.scale))
+            let back = parent.axis == .horizontal
+                ? view.contentSize.width - view.bounds.width - view.contentOffset.x : view.contentOffset.y
+            return min(zero, max(parent.oldest, zero - back * parent.scale))
         }
 
         func scrollViewWillBeginDragging(_ view: UIScrollView) { isScrolling = true }

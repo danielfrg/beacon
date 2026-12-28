@@ -43,10 +43,10 @@ struct TimelineLayout: Equatable {
         (10 * .second, 10), (30 * .second, 6), (.minute, 6), (5 * .minute, 5), (10 * .minute, 10),
         (30 * .minute, 6), (.hour, 6), (3 * .hour, 6), (6 * .hour, 6),
     ]
-    private static let labelSpace = 48.0
 
-    func ticks(timeZone: TimeZone = .current) -> [Tick] {
-        let (step, parts) = Self.steps.first { $0.0 / scale >= Self.labelSpace } ?? Self.steps.last!
+    /// Labels are at least `labelSpace` apart.
+    func ticks(timeZone: TimeZone = .current, labelSpace: Double = 48) -> [Tick] {
+        let (step, parts) = Self.steps.first { $0.0 / scale >= labelSpace } ?? Self.steps.last!
         let part = step / parts
         // Hours start where they do for the user, also where time zones are half an hour apart.
         let offset = Milliseconds(timeZone.secondsFromGMT(for: at.date)) * 1000

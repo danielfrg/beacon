@@ -185,6 +185,11 @@ final class CameraModel {
     var previousEvent: Event? { history.events.last { $0.start < at - Self.near } }
     var nextEvent: Event? { mode == .live ? nil : history.events.first { $0.start > at + Self.near } }
 
+    /// Whether the moment is in a visit, or in the video before it.
+    func isShowing(_ event: Event) -> Bool {
+        mode == .history && event.start - Self.near <= at && at <= event.end
+    }
+
     // MARK: choosing a part
 
     /// Starts with a minute, or more when that would be too small to grab.

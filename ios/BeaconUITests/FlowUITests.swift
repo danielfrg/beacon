@@ -71,6 +71,55 @@ final class FlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Live"].waitForExistence(timeout: 10))
     }
 
+    /// On an iPad on its side: what is beside and below the video opens and closes.
+    func testWideWindow() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("only on an iPad") }
+        let card = app.buttons.matching(NSPredicate(format: "label ENDSWITH ', live'")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        sleep(3)
+        snap("pad-home-upright")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        snap("pad-home")
+        card.tap()
+        XCTAssertTrue(app.buttons["Hide timeline"].waitForExistence(timeout: 10))
+        sleep(5)
+        snap("pad-live")
+        let video = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Video'")).firstMatch
+        let small = video.frame.width
+
+        // Across, dragging to the right is back in time.
+        let time = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Time'")).firstMatch
+        time.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3))
+            .press(forDuration: 0.05, thenDragTo: time.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.3)))
+        XCTAssertTrue(app.buttons["Go to live"].waitForExistence(timeout: 5))
+        sleep(3)
+        snap("pad-history")
+        app.buttons["Save a clip"].tap()
+        XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 5))
+        sleep(1)
+        snap("pad-selection")
+        app.buttons["Cancel"].tap()
+
+        app.buttons["Hide events"].tap()
+        sleep(1)
+        snap("pad-no-events")
+        app.buttons["Hide timeline"].tap()
+        sleep(1)
+        snap("pad-video")
+        XCTAssertGreaterThan(video.frame.width, small)
+        app.buttons["Full screen"].tap()
+        XCTAssertTrue(app.buttons["Leave full screen"].waitForExistence(timeout: 3))
+        sleep(5)
+        snap("pad-full")
+        app.buttons["Leave full screen"].tap()
+        app.buttons["Show timeline"].tap()
+        app.buttons["Show events"].tap()
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        snap("pad-upright")
+    }
+
     func testMovingTheCamera() throws {
         guard let name = ProcessInfo.processInfo.environment["MOVE_CAMERA"] else { throw XCTSkip("no camera to turn") }
         let card = app.buttons["\(name), live"]

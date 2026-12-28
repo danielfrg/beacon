@@ -37,6 +37,14 @@ final class TimelineLayoutTests: XCTestCase {
         }
     }
 
+    func testLabelsCanHaveMoreRoom() {
+        for scale in [100.0, 4000, 120_000] {
+            let layout = TimelineLayout(at: 1_767_225_600_000, scale: scale, height: 1100, line: 200)
+            let labels = layout.ticks(timeZone: .gmt, labelSpace: 80).filter(\.isLabeled).map { layout.y($0.time) }
+            for (a, b) in zip(labels, labels.dropFirst()) { XCTAssertGreaterThanOrEqual(a - b, 79) }
+        }
+    }
+
     func testZoomedOutTheLargestAmountCounts() {
         let activity = [Activity(time: 900_000, amount: 10), Activity(time: 910_000, amount: 1000),
                         Activity(time: 2_000_000, amount: 5)]

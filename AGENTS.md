@@ -89,9 +89,11 @@ SwiftUI, for iPhone and iPad, without packages. In `ios/`: `project.yml` makes t
 XcodeGen, so never edit that. In `ios/Beacon/`:
 
 - `API/`: what the server answers, a mirror of `routes/api.blood` and `routes/streams.blood`
-- `Cameras/`: the list. `Camera/`: one camera, with `CameraModel` for being live or at a moment of its recordings
+- `Cameras/`: the list, and on an iPad `WallLayout`: the main camera large, the others below and the latest events.
+  `Camera/`: one camera, with `CameraModel` for being live or at a moment of its recordings
   and `CameraMover` for turning it
-- `Timeline/`: `TimelineLayout` has the math, `TimelineScroller` the gestures
+- `Timeline/`: `TimelineLayout` has the math, `TimelineScroller` the gestures. `TimelineAcross` is for an iPad on its side,
+  where it and the events open and close
 - `Live/`: takes the endless MP4 apart, because iOS can't play one from a connection
 - `Recordings/`: plays clip after clip. `AVPlayer` doesn't take the short answers of the recordings route,
   so `RecordingLoader` gets them

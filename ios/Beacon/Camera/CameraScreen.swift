@@ -36,6 +36,9 @@ private struct CameraContent: View {
     @State private var showsSettings = false
     @State private var showsDays = false
     @State private var export: VideoExportRequest?
+    /// Beside and below the video, in a wide window.
+    @AppStorage("cameraShowsEvents") private var showsEvents = true
+    @AppStorage("cameraShowsTimeline") private var showsTimeline = true
     private let onSwitch: (CameraDestination) -> Void
 
     init(_ destination: CameraDestination, api: BeaconAPI, onSwitch: @escaping (CameraDestination) -> Void) {
@@ -45,18 +48,32 @@ private struct CameraContent: View {
 
     /// An iPhone on its side has only room for the video.
     private var fillsScreen: Bool { isFull || heightClass == .compact }
+    /// On an iPad only what the video needs stays on it, all of the time.
+    private var isLarge: Bool { widthClass == .regular && heightClass == .regular }
 
     var body: some View {
         GeometryReader { geometry in
-            let isBeside = !fillsScreen && widthClass == .regular && geometry.size.width > geometry.size.height
-            let layout = isBeside ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-            layout {
-                stage
-                    .frame(maxHeight: fillsScreen || isBeside ? .infinity : geometry.size.width * 9 / 16)
-                if !fillsScreen {
-                    panel.frame(maxWidth: isBeside ? 360 : .infinity)
+            let isWide = !fillsScreen && isLarge && geometry.size.width > geometry.size.height
+            let video = isWide ? wideVideo(in: geometry.size) : nil
+            // The video stays the same view in all of them, so that it goes on.
+            VStack(spacing: 0) {
+                HStack(alignment: .top, spacing: Self.edge) {
+                    stage
+                        .clipShape(RoundedRectangle(cornerRadius: isWide ? 16 : 0, style: .continuous))
+                        .frame(width: video?.width, height: video?.height)
+                        .frame(maxHeight: fillsScreen || isWide ? nil : geometry.size.width * 9 / 16)
+                    if isWide, showsEvents { visits }
+                }
+                .padding(.horizontal, isWide ? Self.edge : 0)
+                if isWide {
+                    Spacer(minLength: 0)
+                    widePanel
+                } else if !fillsScreen {
+                    panel
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .toolbar { if isWide { panelButtons } }
         }
         .background(fillsScreen ? Color.black : Color(.systemBackground))
         .ignoresSafeArea(edges: fillsScreen ? .all : [])
@@ -100,6 +117,85 @@ private struct CameraContent: View {
         .sensoryFeedback(.selection, trigger: model.mode)
     }
 
+    // MARK: a wide window
+
+    private static let edge: CGFloat = 16
+    private static let transportHeight: CGFloat = 56
+
+    /// As large as what is open leaves room for.
+    private func wideVideo(in size: CGSize) -> CGSize {
+        let below = Self.transportHeight + Self.edge
+            + (showsTimeline ? TimelineAcross.height(showsPictures: showsEvents) + 8 : 0)
+        let beside = showsEvents ? WallLayout.eventsWidth + Self.edge : 0
+        let width = max(0, min(size.width - 2 * Self.edge - beside, (size.height - below) * 16 / 9))
+        return CGSize(width: width, height: width * 9 / 16)
+    }
+
+    private var visits: some View {
+        let found = Array(events.events.lazy.filter { $0.camera == model.camera.id }.prefix(60))
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Events").font(.title3.bold()).padding(.horizontal, 6).accessibilityAddTraits(.isHeader)
+            if found.isEmpty {
+                Text("Nobody was there lately.").font(.subheadline).foregroundStyle(.secondary).padding(6)
+            }
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    ForEach(found, id: \.key) { event in
+                        Button { model.go(to: event) } label: {
+                            EventRow(event: event, detail: event.isNow() ? "Still there" : Format.length(event.end - event.start),
+                                     api: model.api, isShown: model.isShowing(event))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var widePanel: some View {
+        VStack(spacing: 0) {
+            Group {
+                if model.selection != nil {
+                    selectionBar
+                } else {
+                    Transport(model: model) { dayButton } trailing: { eventButtons(isWide: true) }
+                }
+            }
+            .padding(.horizontal, Self.edge)
+            .frame(height: Self.transportHeight)
+            if showsTimeline {
+                Group {
+                    if model.history.state == .ready, model.history.clips.isEmpty {
+                        Text("Nothing recorded yet").foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        TimelineAcross(model: model, showsPictures: showsEvents)
+                            .overlay { if model.history.state == .loading { ProgressView() } }
+                    }
+                }
+                .frame(height: TimelineAcross.height(showsPictures: showsEvents))
+                .padding(.bottom, 8)
+            }
+        }
+        .background(Color(.secondarySystemBackground))
+    }
+
+    @ToolbarContentBuilder private var panelButtons: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Button { withAnimation { showsTimeline.toggle() } } label: {
+                Label(showsTimeline ? "Hide timeline" : "Show timeline", systemImage: "rectangle.bottomthird.inset.filled")
+            }
+            .tint(showsTimeline ? .beacon : .secondary)
+            // What is chosen is on the timeline.
+            .disabled(model.selection != nil)
+            Button { withAnimation { showsEvents.toggle() } } label: {
+                Label(showsEvents ? "Hide events" : "Show events", systemImage: "sidebar.right")
+            }
+            .tint(showsEvents ? .beacon : .secondary)
+        }
+    }
+
     // MARK: the video
 
     private var stage: some View {
@@ -110,7 +206,7 @@ private struct CameraContent: View {
         .overlay { message }
         .overlay(alignment: .topLeading) { if !fillsScreen { badge.padding(10) } }
         .overlay(alignment: .bottomTrailing) {
-            if !fillsScreen, showsOverlay {
+            if !fillsScreen, showsOverlay || isLarge {
                 Button { withAnimation { isFull = true } } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right").modifier(OverVideo())
                 }
@@ -130,7 +226,37 @@ private struct CameraContent: View {
                 .padding(fillsScreen ? 56 : 8)
             }
         }
-        .overlay { if fillsScreen, showsOverlay { fullScreenControls.transition(.opacity) } }
+        .overlay {
+            if fillsScreen {
+                if isLarge {
+                    largeFullScreen
+                } else if showsOverlay {
+                    fullScreenControls.transition(.opacity)
+                }
+            }
+        }
+    }
+
+    /// The moment and the way back, and the rest after a tap.
+    private var largeFullScreen: some View {
+        Color.clear.aspectRatio(16 / 9, contentMode: .fit)
+            .overlay(alignment: .topLeading) { badge }
+            .overlay(alignment: .bottomTrailing) {
+                Button { withAnimation { isFull = false } } label: {
+                    Image(systemName: "arrow.down.right.and.arrow.up.left").modifier(OverVideo())
+                }
+                .accessibilityLabel("Leave full screen")
+            }
+            .overlay(alignment: .bottom) { if showsOverlay { floatingTransport.transition(.opacity) } }
+            .padding(20)
+    }
+
+    private var floatingTransport: some View {
+        Transport(model: model)
+            .padding(.horizontal, 16).padding(.vertical, 6)
+            .frame(maxWidth: 480)
+            .background(.ultraThinMaterial, in: Capsule())
+            .environment(\.colorScheme, .dark)
     }
 
     private var gone: NoPicture? {
@@ -196,11 +322,7 @@ private struct CameraContent: View {
                 badge
             }
             Spacer()
-            Transport(model: model)
-                .padding(.horizontal, 16).padding(.vertical, 6)
-                .frame(maxWidth: 480)
-                .background(.ultraThinMaterial, in: Capsule())
-                .environment(\.colorScheme, .dark)
+            floatingTransport
         }
         .padding(.horizontal, 56).padding(.vertical, 20)
     }
@@ -260,6 +382,19 @@ private struct CameraContent: View {
     }
 
     @ViewBuilder private var header: some View {
+        if model.selection != nil {
+            selectionBar.frame(height: 34)
+        } else {
+            HStack(spacing: 4) {
+                dayButton
+                Spacer()
+                eventButtons(isWide: false)
+            }
+            .frame(height: 34)
+        }
+    }
+
+    @ViewBuilder private var selectionBar: some View {
         if let selection = model.selection {
             HStack {
                 Button("Cancel") { model.endSelection() }
@@ -271,28 +406,36 @@ private struct CameraContent: View {
                     .bold()
                     .disabled(!model.isSelectionRecorded)
             }
-            .frame(height: 34)
-        } else {
-            HStack(spacing: 4) {
-                Button { showsDays = true } label: {
-                    HStack(spacing: 4) {
-                        Text(Format.day(model.at))
-                        Image(systemName: "chevron.down").font(.caption.bold())
-                    }
-                    .font(.subheadline.weight(.semibold))
-                }
-                .accessibilityHint("Chooses another day")
-                Spacer()
-                button("chevron.down", "Previous event", isEnabled: model.previousEvent != nil) {
-                    if let event = model.previousEvent { model.go(to: event) }
-                }
-                button("chevron.up", "Next event", isEnabled: model.nextEvent != nil) {
-                    if let event = model.nextEvent { model.go(to: event) }
-                }
-                button("scissors", "Save a clip", isEnabled: !model.history.clips.isEmpty) { model.startSelection() }
-            }
-            .frame(height: 34)
         }
+    }
+
+    private var dayButton: some View {
+        Button { showsDays = true } label: {
+            HStack(spacing: 4) {
+                Text(Format.day(model.at))
+                Image(systemName: "chevron.down").font(.caption.bold())
+            }
+            .font(.subheadline.weight(.semibold))
+        }
+        .foregroundStyle(.tint)
+        .accessibilityHint("Chooses another day")
+    }
+
+    /// Older is where the timeline has it: below, or to the left.
+    private func eventButtons(isWide: Bool) -> some View {
+        HStack(spacing: 4) {
+            button(isWide ? "chevron.left" : "chevron.down", "Previous event", isEnabled: model.previousEvent != nil) {
+                if let event = model.previousEvent { model.go(to: event) }
+            }
+            button(isWide ? "chevron.right" : "chevron.up", "Next event", isEnabled: model.nextEvent != nil) {
+                if let event = model.nextEvent { model.go(to: event) }
+            }
+            button("scissors", "Save a clip", isEnabled: !model.history.clips.isEmpty) {
+                if isWide { showsTimeline = true }
+                model.startSelection()
+            }
+        }
+        .foregroundStyle(.tint)
     }
 
     private func button(_ symbol: String, _ label: String, isEnabled: Bool, action: @escaping () -> Void) -> some View {
@@ -337,21 +480,26 @@ private struct CameraContent: View {
     }
 }
 
-/// Sound, moving, and back to live.
-private struct Transport: View {
+/// Sound, moving, and back to live, with room for more at both sides.
+private struct Transport<Leading: View, Trailing: View>: View {
     @Bindable var model: CameraModel
-    private static let speeds: [Float] = [1, 2, 4, 8]
+    @ViewBuilder var leading: Leading
+    @ViewBuilder var trailing: Trailing
+    private var speeds: [Float] { [1, 2, 4, 8] }
 
     var body: some View {
         let isLive = model.mode == .live
         HStack(spacing: 0) {
-            Button { model.goLive() } label: {
-                Text("LIVE").font(.caption.bold())
-                    .foregroundStyle(isLive ? Color.white : .secondary)
-                    .padding(.horizontal, 9).padding(.vertical, 5)
-                    .background(isLive ? AnyShapeStyle(Color.red) : AnyShapeStyle(.quaternary), in: Capsule())
+            HStack(spacing: 14) {
+                Button { model.goLive() } label: {
+                    Text("LIVE").font(.caption.bold())
+                        .foregroundStyle(isLive ? Color.white : .secondary)
+                        .padding(.horizontal, 9).padding(.vertical, 5)
+                        .background(isLive ? AnyShapeStyle(Color.red) : AnyShapeStyle(.quaternary), in: Capsule())
+                }
+                .accessibilityLabel(isLive ? "Live" : "Go to live")
+                leading
             }
-            .accessibilityLabel(isLive ? "Live" : "Go to live")
             .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 18) {
@@ -366,9 +514,10 @@ private struct Transport: View {
             }
 
             HStack(spacing: 6) {
+                trailing
                 Menu {
                     Picker("Speed", selection: $model.speed) {
-                        ForEach(Self.speeds, id: \.self) { Text("\(Int($0))×").tag($0) }
+                        ForEach(speeds, id: \.self) { Text("\(Int($0))×").tag($0) }
                     }
                 } label: {
                     Text("\(Int(model.speed))×").font(.subheadline.weight(.semibold).monospacedDigit())
@@ -390,6 +539,10 @@ private struct Transport: View {
         }
         .accessibilityLabel(label)
     }
+}
+
+private extension Transport where Leading == EmptyView, Trailing == EmptyView {
+    init(model: CameraModel) { self.init(model: model, leading: { EmptyView() }, trailing: { EmptyView() }) }
 }
 
 /// Another day, at the same time.

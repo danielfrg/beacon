@@ -1,9 +1,17 @@
 /**
- * Studio stage setup: BLENDER_EEVEE render settings, dark showcase world,
- * 3-point area lighting, hero camera, and Blender 5.3 compositor bloom.
+ * Studio stage setup: BLENDER_EEVEE render settings, Beacon carbon #080808 backdrop,
+ * UniFi-inspired moody 3-point architectural lighting, shared HERO_CAM, and Blender 5.3 bloom.
  */
 
 import { Vector } from "mathutils";
+import { hexToLinearRGBA, PALETTE } from "./materials.js";
+
+/** Single source of truth for HeroCam and the contact sheet's Hero tile. */
+export const HERO_CAM = {
+  location: [0.0, -5.1, 1.55],
+  target: [0.0, 0.0, 0.24],
+  lens: 65,
+};
 
 function aimObjectAt(ob, target) {
   const dir = Vector(target).sub(ob.location);
@@ -28,8 +36,6 @@ function addAreaLight(D, C, { name, location, target, energy, color, size, shape
 
 /**
  * Attach a Blender 5.3 compositor bloom pass (`CompositorNodeTree` + `CompositorNodeGlare`).
- * In Blender 5.3 EEVEE no longer has `eevee.use_bloom`; bloom lives in the scene's
- * `compositing_node_group` via a Glare node with `Type = 'Bloom'`.
  */
 function setupBloomCompositor(D, C) {
   const tree = D.node_groups.new("IconCompositor", "CompositorNodeTree");
@@ -48,11 +54,11 @@ function setupBloomCompositor(D, C) {
   const qualitySock = glare.inputs.get("Quality");
   if (qualitySock) qualitySock.default_value = "High";
   const thresholdSock = glare.inputs.get("Threshold");
-  if (thresholdSock) thresholdSock.default_value = 1.1;
+  if (thresholdSock) thresholdSock.default_value = 1.05;
   const sizeSock = glare.inputs.get("Size");
-  if (sizeSock) sizeSock.default_value = 0.6;
+  if (sizeSock) sizeSock.default_value = 0.62;
   const strengthSock = glare.inputs.get("Strength");
-  if (strengthSock) strengthSock.default_value = 0.55;
+  if (strengthSock) strengthSock.default_value = 0.58;
 
   tree.links.new(rl.outputs.get("Image"), glare.inputs.get("Image"));
   tree.links.new(glare.outputs.get("Image"), out.inputs.get("Image"));
@@ -61,16 +67,11 @@ function setupBloomCompositor(D, C) {
 }
 
 /**
- * Configure EEVEE, black world backdrop, 3-point studio lighting, HeroCam, and bloom compositor.
+ * Configure EEVEE, dark carbon #080808 backdrop, moody 3-point lighting, HeroCam, and bloom.
  *
  * @param {object} D - bpy.data
  * @param {object} C - bpy.context
  * @param {object} [opts]
- * @param {number} [opts.width=1024]
- * @param {number} [opts.height=1024]
- * @param {number} [opts.fps=24]
- * @param {number} [opts.totalFrames=48]
- * @param {number} [opts.samples=32]
  * @returns {{ camera: object, lights: object[] }}
  */
 export function setupStage(D, C, opts = {}) {
@@ -92,63 +93,63 @@ export function setupStage(D, C, opts = {}) {
   sc.frame_start = 1;
   sc.frame_end = totalFrames;
 
-  // Color management: AgX with subtle punchy contrast
+  // Color management: AgX for rich highlight roll-off on Beacon gold & Blood crimson
   sc.view_settings.view_transform = "AgX";
   sc.view_settings.look = "AgX - Medium High Contrast";
-  sc.view_settings.exposure = 0.0;
+  sc.view_settings.exposure = 0.1;
 
-  // Pure black studio backdrop matching dark showcase presentation
-  const world = D.worlds.new("StudioBlack");
+  // Carbon studio ground matching Beacon's dark UI (--bg: #080808) & blood-lang.org (#090909)
+  const world = D.worlds.new("StudioCarbon");
   world.use_nodes = true;
   const bg = world.node_tree.nodes.get("Background");
   if (bg) {
-    bg.inputs.get("Color").default_value = [0.0, 0.0, 0.0, 1.0];
-    bg.inputs.get("Strength").default_value = 0.0;
+    bg.inputs.get("Color").default_value = hexToLinearRGBA(PALETTE.ground);
+    bg.inputs.get("Strength").default_value = 0.35;
   }
   sc.world = world;
 
-  // Hero camera: elevated front 3/4 view showing both the squircle tile and upright lighthouse
+  // Hero camera from shared HERO_CAM spec
   const camData = D.cameras.new("HeroCamData");
-  camData.lens = 68;
+  camData.lens = HERO_CAM.lens;
   camData.sensor_width = 36;
   camData.clip_start = 0.1;
   camData.clip_end = 100;
 
   const camera = D.objects.new("HeroCam", camData);
-  camera.location = [0.0, -4.4, 2.75];
-  aimObjectAt(camera, [0.0, 0.0, 0.42]);
+  camera.location = [...HERO_CAM.location];
+  aimObjectAt(camera, HERO_CAM.target);
   sc.collection.objects.link(camera);
   sc.camera = camera;
 
-  // Soft 3-point studio lighting to carve out the squircle bevel & lighthouse stripes
-  const target = [0.0, 0.0, 0.5];
+  // Moody architectural 3-point studio lighting: crisp rim on slate facets, clean key, cool fill
+  const target = [0.0, 0.0, 0.28];
   const lights = [
     addAreaLight(D, C, {
       name: "KeyLight",
-      location: [2.6, -2.8, 3.6],
+      location: [2.8, -3.2, 3.2],
       target,
-      energy: 260,
-      color: [1.0, 0.97, 0.93],
-      size: 2.2,
-      sizeY: 1.8,
+      energy: 240,
+      color: [1.0, 0.96, 0.92],
+      size: 2.0,
+      sizeY: 1.6,
     }),
     addAreaLight(D, C, {
       name: "RimLight",
-      location: [-2.4, 2.6, 2.8],
+      location: [-2.8, 2.5, 2.2],
       target,
-      energy: 190,
-      color: [0.76, 0.86, 1.0],
+      energy: 260,
+      color: [0.68, 0.82, 1.0],
       size: 2.4,
-      sizeY: 1.4,
+      sizeY: 1.6,
     }),
     addAreaLight(D, C, {
-      name: "FillLight",
-      location: [-2.8, -2.2, 1.8],
-      target,
-      energy: 65,
-      color: [0.78, 0.85, 1.0],
-      size: 2.6,
-      sizeY: 2.0,
+      name: "UnderFill",
+      location: [-2.4, -2.6, -1.2],
+      target: [0.0, 0.0, -0.35],
+      energy: 85,
+      color: [0.62, 0.74, 0.95],
+      size: 2.2,
+      sizeY: 1.4,
     }),
   ];
 

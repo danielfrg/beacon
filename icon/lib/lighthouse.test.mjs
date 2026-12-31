@@ -47,10 +47,13 @@ test("BeamSpot sits outside GalleryDeck radius and sweeps a pool across the moun
   assert.ok(nearR > 0.38 && farR < 1.05, `BeamSpot pool [${nearR.toFixed(3)}, ${farR.toFixed(3)}] misses mountain crown`);
 });
 
-test("build.js fails on validation errors and checks scene overlaps", () => {
+test("build.js reuses HERO_CAM, checks overlaps, and exports animated beacon-lighthouse.glb", () => {
   const src = fs.readFileSync(path.join(iconDir, "build.js"), "utf8");
   assert.match(src, /!validation\.ok|validation\.error_count\s*>\s*0/, "build.js must guard on validation errors");
   assert.match(src, /ba\.scene\.overlaps\(/, "build.js must run ba.scene.overlaps");
+  assert.match(src, /HERO_CAM/, "build.js must reuse HERO_CAM from stage.js");
+  assert.match(src, /export_scene\.gltf\(/, "build.js must export animated glTF via bpy.ops.export_scene.gltf");
+  assert.match(src, /beacon-lighthouse\.glb/, "build.js must write beacon-lighthouse.glb");
 });
 
 test("render-loop.sh traps INT and TERM signals to prevent leaked Baku daemons", () => {

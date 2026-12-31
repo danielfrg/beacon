@@ -15,6 +15,8 @@ cleanup() {
   ba --session "$SESSION" session.shutdown >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 echo "1/2 Building scene, .blend, workbench sheet, and hero still..."
 ba --session "$SESSION" script "$SCRIPT_DIR/build.js" \

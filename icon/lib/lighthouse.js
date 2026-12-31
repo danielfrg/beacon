@@ -38,14 +38,16 @@ export const LIGHTHOUSE_SPECS = {
   finial: { centerZ: 1.322, radius: 0.036 },
   beamRig: {
     centerZ: 0.96,
-    pitchDeg: -18,
-    spotSizeDeg: 32,
+    pitchDeg: -6,
+    spotRadialOffset: 0.16,
+    spotPitchDeg: -38,
+    spotSizeDeg: 48,
     spotBlend: 0.65,
-    spotEnergy: 120,
-    coneNearOffset: 0.13,
+    spotEnergy: 180,
+    coneNearOffset: 0.145,
     coneLength: 0.95,
-    coneNearRadius: 0.045,
-    coneFarRadius: 0.24,
+    coneNearRadius: 0.038,
+    coneFarRadius: 0.21,
   },
 };
 
@@ -174,15 +176,15 @@ export function buildLighthouse(D, C, bpy, materials, opts = {}) {
     })
   );
 
-  // 5. Glowing amber lantern room
-  parts.push(
-    addCylinder(C, bpy, {
-      name: "LanternCore",
-      ...S.lanternCore,
-      material: materials.lantern,
-      parent: root,
-    })
-  );
+  // 5. Glowing amber lantern room (non-shadow-casting so internal/adjacent lantern lights pass freely)
+  const lanternCore = addCylinder(C, bpy, {
+    name: "LanternCore",
+    ...S.lanternCore,
+    material: materials.lantern,
+    parent: root,
+  });
+  lanternCore.visible_shadow = false;
+  parts.push(lanternCore);
 
   // 6. Four vertical navy mullions framing the lantern
   S.mullions.anglesDeg.forEach((deg, idx) => {
@@ -238,13 +240,15 @@ export function buildLighthouse(D, C, bpy, materials, opts = {}) {
   beamRig.parent = root;
   C.scene.collection.objects.link(beamRig);
 
-  // Local -Z points along (0, -cos(pitch), -sin(pitch)) when rotated around X by -(90 + pitchDeg)
-  const pitchRad = S.beamRig.pitchDeg * DEG; // -18 deg
-  const beamTiltX = -(Math.PI / 2 + pitchRad); // -72 deg
+  // Local -Z points along (0, -cos(pitch), sin(pitch)) when rotated around X by -(90 + pitchDeg)
+  const pitchRad = S.beamRig.pitchDeg * DEG;
+  const beamTiltX = -(Math.PI / 2 + pitchRad);
   const dirY = -Math.cos(pitchRad);
   const dirZ = Math.sin(pitchRad);
 
-  // Real rotating spotlight
+  // Real rotating spotlight positioned outside LanternCore and pitched to sweep across IconTile
+  const spotPitchRad = S.beamRig.spotPitchDeg * DEG;
+  const spotTiltX = -(Math.PI / 2 + spotPitchRad);
   const spotData = D.lights.new("BeamSpotData", "SPOT");
   spotData.color = [1.0, 0.82, 0.35];
   spotData.energy = S.beamRig.spotEnergy;
@@ -253,8 +257,8 @@ export function buildLighthouse(D, C, bpy, materials, opts = {}) {
   spotData.shadow_soft_size = 0.06;
 
   const beamSpot = D.objects.new("BeamSpot", spotData);
-  beamSpot.location = [0, dirY * 0.14, dirZ * 0.14];
-  beamSpot.rotation_euler = [beamTiltX, 0, 0];
+  beamSpot.location = [0, -S.beamRig.spotRadialOffset, 0];
+  beamSpot.rotation_euler = [spotTiltX, 0, 0];
   beamSpot.parent = beamRig;
   C.scene.collection.objects.link(beamSpot);
 

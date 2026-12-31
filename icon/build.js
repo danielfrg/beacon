@@ -36,8 +36,20 @@ const heroFrame = params?.hero_frame ?? 6;
 C.scene.frame_set(heroFrame);
 C.view_layer.update();
 
-// 3. Validate scene health & framing
+// 3. Validate scene health, intersections & framing
 const validation = await ba.scene.validate({});
+if (!validation.ok || validation.error_count > 0) {
+  throw new Error(`Scene validation failed: ${JSON.stringify(validation.issues)}`);
+}
+
+const overlaps = await ba.scene.overlaps({
+  objects: ["IconTile", "BasePlinth", "GalleryDeck", "BeamCone", "LanternCore", "RoofCap"],
+  exact: true,
+});
+if (overlaps.overlap_count > 0) {
+  throw new Error(`Unexpected mesh overlaps detected: ${JSON.stringify(overlaps.pairs)}`);
+}
+
 const projection = await ba.camera.project({
   objects: ["IconTile", "BasePlinth", "RoofCap", "Finial"],
   exact: true,
@@ -75,6 +87,7 @@ return {
   lighthouseParts: lighthouse.parts.length,
   camera: stage.camera.name,
   validation,
+  overlaps,
   projection,
   heroStats: hero.stats,
   sheetCells: sheet.cells,

@@ -116,11 +116,10 @@ export function createMaterials(D) {
     nt.nodes.clear();
 
     const out = nt.nodes.new("ShaderNodeOutputMaterial");
-    const mix = nt.nodes.new("ShaderNodeMixShader");
+    const add = nt.nodes.new("ShaderNodeAddShader");
     const transp = nt.nodes.new("ShaderNodeBsdfTransparent");
     const emit = nt.nodes.new("ShaderNodeEmission");
     emit.inputs.get("Color").default_value = hexToLinearRGBA(PALETTE.beam);
-    emit.inputs.get("Strength").default_value = 3.2;
 
     // 1. Radial edge softness: Layer Weight Facing = 0 at center, 1 at grazing edge
     const lw = nt.nodes.new("ShaderNodeLayerWeight");
@@ -147,18 +146,17 @@ export function createMaterials(D) {
     shapeMask.operation = "MULTIPLY";
     shapeMask.use_clamp = true;
 
-    // 3. Scale opacity with keyed scene property `lantern_pulse`
+    // 3. Scale additive emission strength with keyed scene property `lantern_pulse`
     const attr = nt.nodes.new("ShaderNodeAttribute");
     attr.attribute_type = "VIEW_LAYER";
     attr.attribute_name = "lantern_pulse";
 
-    const opacity = nt.nodes.new("ShaderNodeMath");
-    opacity.operation = "MULTIPLY";
-    opacity.inputs[1].default_value = 0.34;
+    const intensity = nt.nodes.new("ShaderNodeMath");
+    intensity.operation = "MULTIPLY";
+    intensity.inputs[1].default_value = 1.35;
 
-    const fac = nt.nodes.new("ShaderNodeMath");
-    fac.operation = "MULTIPLY";
-    fac.use_clamp = true;
+    const strength = nt.nodes.new("ShaderNodeMath");
+    strength.operation = "MULTIPLY";
 
     nt.links.new(lw.outputs.get("Facing"), inv.inputs[1]);
     nt.links.new(inv.outputs.get("Value"), edgePow.inputs[0]);
@@ -169,14 +167,14 @@ export function createMaterials(D) {
     nt.links.new(edgePow.outputs.get("Value"), shapeMask.inputs[0]);
     nt.links.new(tipPow.outputs.get("Value"), shapeMask.inputs[1]);
 
-    nt.links.new(attr.outputs.get("Fac"), opacity.inputs[0]);
-    nt.links.new(shapeMask.outputs.get("Value"), fac.inputs[0]);
-    nt.links.new(opacity.outputs.get("Value"), fac.inputs[1]);
+    nt.links.new(attr.outputs.get("Fac"), intensity.inputs[0]);
+    nt.links.new(shapeMask.outputs.get("Value"), strength.inputs[0]);
+    nt.links.new(intensity.outputs.get("Value"), strength.inputs[1]);
 
-    nt.links.new(fac.outputs.get("Value"), mix.inputs.get("Fac"));
-    nt.links.new(transp.outputs.get("BSDF"), mix.inputs[1]);
-    nt.links.new(emit.outputs.get("Emission"), mix.inputs[2]);
-    nt.links.new(mix.outputs.get("Shader"), out.inputs.get("Surface"));
+    nt.links.new(strength.outputs.get("Value"), emit.inputs.get("Strength"));
+    nt.links.new(transp.outputs.get("BSDF"), add.inputs[0]);
+    nt.links.new(emit.outputs.get("Emission"), add.inputs[1]);
+    nt.links.new(add.outputs.get("Shader"), out.inputs.get("Surface"));
   }
 
   return { tile, navy, red, white, lantern, beam };

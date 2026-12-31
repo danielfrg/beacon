@@ -1,10 +1,18 @@
 <script lang="ts">
+  import { Toggle, ToggleGroup } from "@ui-sdk/svelte/toggle";
   import Icon from "../../components/Icon.svelte";
   import { loadFrom } from "../../lib/recordings";
   import { formatDay, formatTime } from "../../lib/time";
   import type { LogLine } from "../../lib/types";
 
   type Level = "all" | "info" | "warn" | "error";
+
+  const LEVELS = [
+    ["all", "All"],
+    ["info", "Info"],
+    ["warn", "Warn"],
+    ["error", "Error"],
+  ] as const;
 
   let lines = $state.raw<LogLine[]>();
   let isFailing = $state(false);
@@ -13,6 +21,19 @@
   let level = $state<Level>("all");
   let copied = $state(false);
   let refreshNonce = $state(0);
+
+  const counts = $derived.by(() => {
+    let info = 0;
+    let warn = 0;
+    let error = 0;
+    for (const line of lines ?? []) {
+      const l = line.level ?? "info";
+      if (l === "error") error += 1;
+      else if (l === "warn") warn += 1;
+      else info += 1;
+    }
+    return { all: (lines ?? []).length, info, warn, error };
+  });
 
   const visible = $derived.by(() => {
     if (!lines) return [];
@@ -49,6 +70,13 @@
     };
   });
 
+  function handleLevelChange(next: string[]) {
+    const chosen = next[0];
+    if (chosen === "all" || chosen === "info" || chosen === "warn" || chosen === "error") {
+      level = chosen;
+    }
+  }
+
   async function copyVisible() {
     const text = visible
       .map((line) => `${new Date(line.time).toISOString()} [${line.level ?? "info"}] ${line.text}`)
@@ -63,15 +91,20 @@
 
 <div class="bar">
   <input type="search" aria-label="Filter logs" placeholder="Filter logs…" bind:value={search} />
-  <div class="levels" role="group" aria-label="Filter by level">
-    {#each [
-      ["all", "All"],
-      ["info", "Info"],
-      ["warn", "Warn"],
-      ["error", "Error"],
-    ] as const as [id, label] (id)}
-      <button type="button" aria-pressed={level === id} onclick={() => (level = id)}>{label}</button>
-    {/each}
+  <div class="levels">
+    <ToggleGroup
+      value={[level]}
+      deselectable={false}
+      aria-label="Filter by level"
+      onValueChange={handleLevelChange}
+    >
+      {#each LEVELS as [id, label] (id)}
+        <Toggle value={id}>
+          <span>{label}</span>
+          {#if counts[id] > 0}<span class="count">{counts[id]}</span>{/if}
+        </Toggle>
+      {/each}
+    </ToggleGroup>
   </div>
   <div class="actions">
     <button
@@ -148,35 +181,70 @@
     font-size: 0.8125rem;
   }
 
-  .levels,
-  .actions {
-    display: flex;
-    gap: 0.25rem;
+  .levels :global([data-slot="toggle-group"]) {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
   }
 
-  .actions {
-    margin-left: auto;
-  }
-
-  button {
+  .levels :global([data-slot="toggle"]) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: 0.35rem;
+    min-height: calc(2rem - 6px);
+    padding: 0 0.55rem;
+    border: 0;
+    border-radius: calc(var(--radius) - 2px);
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 560;
+    cursor: pointer;
+    transition:
+      background-color 120ms,
+      color 120ms;
+  }
+
+  .levels :global([data-slot="toggle"]:hover:not([data-pressed])) {
+    background: var(--raised);
+    color: var(--text);
+  }
+
+  .levels :global([data-slot="toggle"][data-pressed]) {
+    background: var(--accent-tint);
+    box-shadow: inset 0 0 0 1px var(--accent-line);
+    color: var(--text);
+  }
+
+  .count {
+    font-variant-numeric: tabular-nums;
+    opacity: 0.72;
+  }
+
+  .actions {
+    display: flex;
+    gap: 0.25rem;
+    margin-left: auto;
+  }
+
+  button.icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
     min-height: 2rem;
-    padding: 0 0.6rem;
+    padding: 0;
     border: 0;
     border-radius: var(--radius);
     background: var(--raised);
     color: inherit;
     font: inherit;
-    font-size: 0.75rem;
-    font-weight: 560;
     cursor: pointer;
-  }
-
-  button.icon {
-    width: 2rem;
-    padding: 0;
   }
 
   button.icon :global(svg) {
@@ -184,16 +252,16 @@
     height: 0.95rem;
   }
 
-  button:hover:not(:disabled) {
+  button.icon:hover:not(:disabled) {
     background: color-mix(in oklab, var(--raised), var(--text) 10%);
   }
 
-  button:disabled {
+  button.icon:disabled {
     opacity: 0.45;
     cursor: default;
   }
 
-  button[aria-pressed="true"] {
+  button.icon[aria-pressed="true"] {
     background: var(--accent-tint);
     box-shadow: inset 0 0 0 1px var(--accent-line);
   }

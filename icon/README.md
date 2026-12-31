@@ -42,14 +42,21 @@ Run the pure Node unit tests (zero Blender startup):
 node --test icon/lib/*.test.mjs
 ```
 
-## Interactive WebGL Demo (`icon/demo/`)
+## Interactive Beacon Icon Studio (`icon/demo/`)
 
-A standalone static **Vite + Svelte 5 + Three.js** demo site lives in `icon/demo/`. It loads `icon/out/beacon-lighthouse.glb`, plays the baked 2-second loop with `OrbitControls`, `UnrealBloomPass`, a custom additive volumetric beam shader, and a live sweeping golden `SpotLight`:
+A standalone static **Vite + Svelte 5 + Three.js** Icon Studio lives in `icon/demo/`. It loads `icon/out/beacon-lighthouse.glb` and lets you art-direct and export icons directly from the browser:
+
+- **Presets:** `Moonlit Carbon`, `Midnight Icon`, `Daylight Sand`
+- **Frame & Backdrop:** `Squircle`, `1:1 Icon`, or `Full Canvas` with custom background swatches
+- **Lighting & Bloom:** Live sliders for the top "Moon" directional light (azimuth, elevation, intensity, color), rim & ambient fill, `UnrealBloomPass` (strength, radius, threshold), exposure, lantern/beam/doorway glow, and exact `0°–360°` beam angle scrubbing
+- **One-Click Exports:**
+  - **Export Icon Pack (`.zip`)** — bundles `ios/icon-1024.png`, `ios/preview-180.png`, `macos/icon-squircle-1024.png`, `web/favicon.ico` (16/32/48 multi-size), `web/favicon-16.png`, `web/favicon-32.png`, `web/apple-touch-icon.png`, `web/icon-192.png`, `web/icon-512.png`, and `preset.json`
+  - **Squircle PNG** / **iOS 1024 PNG** / **Copy Preset JSON**
 
 ```zsh
 cd icon/demo
 pnpm install
-pnpm dev      # live dev server (syncs ../out/beacon-lighthouse.glb automatically)
+pnpm dev      # live Icon Studio (syncs ../out/beacon-lighthouse.glb automatically)
 pnpm build    # builds static site to icon/demo/dist/
 ```
 

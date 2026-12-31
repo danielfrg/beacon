@@ -9,8 +9,6 @@ struct SettingsView: View {
     @State private var checking = false
     @State private var loadedAddress = false
     @State private var message: (text: String, isError: Bool)?
-    @State private var appIcon = AppIconChoice.current
-    @State private var iconError: String?
 
     var body: some View {
         Form {
@@ -54,45 +52,6 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
             }
-
-            if AppIconChoice.isSupported {
-                Section {
-                    ForEach(AppIconChoice.allCases) { choice in
-                        Button {
-                            Task { await select(choice) }
-                        } label: {
-                            HStack(spacing: 14) {
-                                Image(choice.previewName)
-                                    .resizable()
-                                    .frame(width: 44, height: 44)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .strokeBorder(.primary.opacity(0.12)))
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(choice.title).foregroundStyle(.primary)
-                                    if let subtitle = choice.subtitle {
-                                        Text(subtitle).font(.footnote).foregroundStyle(.secondary)
-                                    }
-                                }
-                                Spacer()
-                                if appIcon == choice {
-                                    Image(systemName: "checkmark").foregroundStyle(.tint)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("appIcon.\(choice.rawValue)")
-                        .accessibilityLabel(choice.title)
-                        .accessibilityHint(choice.subtitle ?? "")
-                        .accessibilityAddTraits(appIcon == choice ? .isSelected : [])
-                    }
-                } header: {
-                    Text("App icon")
-                } footer: {
-                    if let iconError { Text(iconError).foregroundStyle(Color.red) }
-                }
-            }
         }
         .navigationTitle("Settings")
         .onAppear {
@@ -100,16 +59,6 @@ struct SettingsView: View {
             guard !loadedAddress else { return }
             loadedAddress = true
             address = settings.baseURL?.absoluteString ?? ""
-        }
-    }
-
-    private func select(_ choice: AppIconChoice) async {
-        iconError = nil
-        do {
-            try await AppIconChoice.apply(choice)
-            appIcon = choice
-        } catch {
-            iconError = "Couldn't change the icon: \(error.localizedDescription)"
         }
     }
 

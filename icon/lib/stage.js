@@ -98,13 +98,30 @@ export function setupStage(D, C, opts = {}) {
   sc.view_settings.look = "AgX - Medium High Contrast";
   sc.view_settings.exposure = 0.1;
 
-  // Carbon studio ground matching Beacon's dark UI (--bg: #080808) & blood-lang.org (#090909)
+  // Carbon studio ground matching Beacon's dark UI (--bg: #080808) & blood-lang.org (#090909).
+  // Separate camera rays via LightPath so AgX - Medium High Contrast outputs sRGB #080808 instead of crushing to #000000.
   const world = D.worlds.new("StudioCarbon");
   world.use_nodes = true;
-  const bg = world.node_tree.nodes.get("Background");
-  if (bg) {
-    bg.inputs.get("Color").default_value = hexToLinearRGBA(PALETTE.ground);
-    bg.inputs.get("Strength").default_value = 0.35;
+  {
+    const nt = world.node_tree;
+    nt.nodes.clear();
+    const out = nt.nodes.new("ShaderNodeOutputWorld");
+    const mix = nt.nodes.new("ShaderNodeMixShader");
+    const lp = nt.nodes.new("ShaderNodeLightPath");
+
+    const bgAmbient = nt.nodes.new("ShaderNodeBackground");
+    bgAmbient.inputs.get("Color").default_value = hexToLinearRGBA(PALETTE.ground);
+    bgAmbient.inputs.get("Strength").default_value = 0.35;
+
+    const bgCamera = nt.nodes.new("ShaderNodeBackground");
+    bgCamera.inputs.get("Color").default_value = [1.0, 1.0, 1.0, 1.0];
+    // Calibrated so AgX - Medium High Contrast (exposure 0.1) tonemaps camera rays to sRGB #080808
+    bgCamera.inputs.get("Strength").default_value = 0.0078;
+
+    nt.links.new(lp.outputs.get("Is Camera Ray"), mix.inputs.get("Fac"));
+    nt.links.new(bgAmbient.outputs.get("Background"), mix.inputs[1]);
+    nt.links.new(bgCamera.outputs.get("Background"), mix.inputs[2]);
+    nt.links.new(mix.outputs.get("Shader"), out.inputs.get("Surface"));
   }
   sc.world = world;
 

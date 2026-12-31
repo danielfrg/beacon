@@ -103,9 +103,8 @@ const bouldersCount = mountain.boulders.length;
 const lighthouseParts = lighthouse.parts.length;
 const cameraName = stage.camera.name;
 
-// 7. Export animated glTF 2.0 (.glb) using a snapshot so EEVEE materials stay untouched for render.sequence
+// 7. Export animated glTF 2.0 (.glb), then reload the saved EEVEE .blend so disk outputs are never rolled back
 const glbPath = `${outDir}/beacon-lighthouse.glb`;
-await ba.snapshot.save({ name: "eevee_ready" });
 
 prepareMaterialsForGltf(D);
 C.scene.frame_start = 1;
@@ -142,8 +141,8 @@ await bpy.ops.export_scene.gltf({
   export_extras: true,
 });
 
-// Restore live EEVEE scene cleanly so subsequent `ba render.sequence` renders frames 1..48 with EEVEE shaders
-await ba.snapshot.restore({ name: "eevee_ready" });
+// Reload the pristine EEVEE .blend so subsequent `ba render.sequence` renders frames 1..48 with EEVEE shaders
+await ba.session.open({ path: blendPath });
 
 return {
   blendPath,

@@ -56,6 +56,17 @@ test("build.js reuses HERO_CAM, checks overlaps, and exports animated beacon-lig
   assert.match(src, /beacon-lighthouse\.glb/, "build.js must write beacon-lighthouse.glb");
 });
 
+test("build.js restores EEVEE scene via session.open instead of snapshot.restore so GLB is never rolled back", () => {
+  const src = fs.readFileSync(path.join(iconDir, "build.js"), "utf8");
+  assert.doesNotMatch(src, /snapshot\.restore\(/, "build.js must not call snapshot.restore after GLB export");
+  assert.match(src, /ba\.session\.open\(\s*\{\s*path:\s*blendPath\s*\}\s*\)/, "build.js must reload blendPath via ba.session.open after GLB export");
+});
+
+test("stage.js uses ShaderNodeLightPath so camera-ray backdrop targets #080808 without crushing to #000000", () => {
+  const src = fs.readFileSync(path.join(iconDir, "lib", "stage.js"), "utf8");
+  assert.match(src, /ShaderNodeLightPath/, "stage.js must separate camera-ray backdrop via ShaderNodeLightPath");
+});
+
 test("render-loop.sh traps INT and TERM signals to prevent leaked Baku daemons", () => {
   const src = fs.readFileSync(path.join(iconDir, "render-loop.sh"), "utf8");
   assert.match(src, /trap\s+['"][^'"]*['"]\s+INT/, "render-loop.sh must trap INT");

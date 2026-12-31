@@ -19,6 +19,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+rm -f "$OUT_DIR/beacon-lighthouse.glb"
 PARAMS_JSON="$(node -e 'process.stdout.write(JSON.stringify({ out_dir: process.argv[1] }))' "$OUT_DIR")"
 
 echo "1/3 Building mountain lighthouse, .blend, workbench sheet, hero still, and animated GLB..."

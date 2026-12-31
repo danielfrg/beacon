@@ -46,7 +46,7 @@ pub fn watch(source: beacon.cameras.Source, recordings: beacon.recordings.Settin
             beacon.ffmpeg.Stopped { reason } => {
                 save(recordings, id, tracker.finish(), meter.finish())
                 if std.tasks.scope_cancelled() { return }
-                vial.web.Logs.add("$id, motion: $reason")
+                vial.web.Logs.error("$id, motion: $reason")
             }
         }
         // Don't hurry a camera that is restarting.
@@ -62,6 +62,6 @@ fn save(
         if motion is .Some(m) { beacon.recordings.add_motion(recordings, camera, m)? }
         if activity is .Some(a) { beacon.recordings.add_activity(recordings, camera, a)? }
     } catch {
-        e => vial.web.Logs.add("$camera: can't save when there was motion: $e")
+        e => vial.web.Logs.error("$camera: can't save when there was motion: $e")
     }
 }

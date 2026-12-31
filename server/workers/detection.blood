@@ -16,7 +16,7 @@ pub fn watch(
             beacon.detection.Stopped { reason } => {
                 beacon.services.Crops.set_side(.None)
                 beacon.services.Status.set_detector("failed", settings.device)
-                if !std.tasks.scope_cancelled() { vial.web.Logs.add("detector: $reason") }
+                if !std.tasks.scope_cancelled() { vial.web.Logs.error("detector: $reason") }
             }
         }
         std.tasks.sleep(std.time.seconds(10)) catch {
@@ -80,8 +80,8 @@ fn save(recordings: beacon.recordings.Settings, updates: [beacon.events.Update],
                 beacon.recordings.save_event_picture(recordings, u.event, beacon.ffmpeg.jpeg(picture, side)?)?
             }
         } catch {
-            beacon.ffmpeg.Stopped { reason } => vial.web.Logs.add("${u.event.camera}: no picture of an event: $reason"),
-            e => vial.web.Logs.add("${u.event.camera}: can't save an event: $e"),
+            beacon.ffmpeg.Stopped { reason } => vial.web.Logs.warn("${u.event.camera}: no picture of an event: $reason"),
+            e => vial.web.Logs.error("${u.event.camera}: can't save an event: $e"),
         }
     }
 }

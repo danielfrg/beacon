@@ -21,7 +21,7 @@ pub fn watch(source: beacon.cameras.Source)
             beacon.ffmpeg.Stopped { reason } => {
                 beacon.services.Pictures.stop(id)
                 if std.tasks.scope_cancelled() { return }
-                vial.web.Logs.add("$id: $reason")
+                vial.web.Logs.error("$id: $reason")
             }
         }
         // Don't hurry a camera that is restarting.

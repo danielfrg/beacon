@@ -27,7 +27,7 @@ pub fn serve(server: http.ServerHandle)
         } catch {
             beacon.ffmpeg.Stopped { reason } => {
                 is_whole = false
-                vial.web.Logs.add("download: $reason")
+                vial.web.Logs.error("download: $reason")
             }
         }
         beacon.services.Downloads.end(job.id, is_whole)

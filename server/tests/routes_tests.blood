@@ -61,6 +61,7 @@ fn sources() -> Vec<beacon.cameras.Source> {
 
 /// The app over that camera, with files in memory.
 bundle TestApp = {
+    vial.web.Guard,
     beacon.routes.Web.Http.App,
     beacon.bootstrap.WebHandlers,
     beacon.bootstrap.ApiHandlers,
@@ -401,5 +402,22 @@ test "a client can't ask for more than all the way round" {
     provide { beacon.services.Moves.InMemory } {
         for _ in 0..3 { beacon.services.Moves.ask("porch", beacon.onvif.Move { right: 9_000_000_000_000_000_000, down: 0 }) }
         assert beacon.services.Moves.take("porch") == .Some(beacon.onvif.Move { right: 10_000, down: 0 })
+    }
+}
+
+test "Guard blocks cross-site mutations and adds baseline security headers" {
+    provide { TestApp } {
+        let get_res = http.call(.Get, "/healthz")
+        assert get_res.header("X-Content-Type-Options") == .Some("nosniff")
+        assert get_res.header("X-Frame-Options") == .Some("DENY")
+        assert get_res.header("Content-Security-Policy") == .Some("frame-ancestors 'none'")
+
+        let bad_put = http.call(
+            .Put,
+            "/api/cameras/porch/switches",
+            "Host: beacon.example.test\r\nOrigin: https://evil.example.test\r\nContent-Type: application/json\r\n",
+            r#"{"on":false,"record":false,"sound":false,"detect":false}"#,
+        )
+        assert bad_put.status == 403
     }
 }

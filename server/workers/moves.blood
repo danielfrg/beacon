@@ -25,7 +25,7 @@ pub fn serve(source: beacon.cameras.Source)
             beacon.onvif.Refused { reason } => {
                 // It can have restarted, with another time. The next move finds out.
                 connection = .None
-                vial.web.Logs.add("$id didn't move: $reason")
+                vial.web.Logs.warn("$id didn't move: $reason")
             }
         }
         beacon.services.Moves.end(id, std.sys.Clock.wall().ns / 1_000_000)

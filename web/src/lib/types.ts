@@ -68,9 +68,11 @@ export interface Status {
   } | null;
 }
 
-/** `server/services/logs.blood` */
+/** `vial.web.LogLine` */
 export interface LogLine {
+  seq: number;
   time: number;
+  level: "info" | "warn" | "error";
   text: string;
 }
 

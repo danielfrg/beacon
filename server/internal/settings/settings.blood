@@ -38,7 +38,7 @@ pub fn load() -> Settings needs { std.sys.Env, std.sys.Fs } fails { Invalid } {
         host: vial.web.env_host("BEACON_HOST") catch { vial.web.InvalidSetting { message } => fail Invalid { message } },
         port: vial.web.env_port("BEACON_PORT", DEFAULT_PORT) catch { vial.web.InvalidSetting { message } => fail Invalid { message } },
         web: std.sys.Env.var("BEACON_WEB") ?? "../web/dist",
-        vite: std.sys.Env.var("BEACON_VITE"),
+        vite: vial.web.env_optional("BEACON_VITE"),
         config: without_passwords(text),
         cameras: parse_cameras(doc)?,
         recordings: parse_recordings(doc)?,

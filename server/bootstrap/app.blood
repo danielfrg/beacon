@@ -2,7 +2,7 @@ namespace beacon.bootstrap
 
 /// The app: the routes, the handlers that answer them and the services the handlers use.
 /// `main` adds what depends on the settings: the cameras and the frontend.
-pub bundle App = { beacon.routes.WithStreams, beacon.routes.Web.Http.App, WebHandlers, ApiHandlers, beacon.services.Pictures.InMemory, beacon.services.Videos.InMemory, beacon.services.Downloads.InMemory, beacon.services.Crops.InMemory, beacon.services.Switches.InMemory, beacon.services.Moves.InMemory, beacon.services.Status.InMemory, vial.web.Logs.InMemory }
+pub bundle App = { beacon.routes.WithStreams, vial.web.Guard, beacon.routes.Web.Http.App, WebHandlers, ApiHandlers, beacon.services.Pictures.InMemory, beacon.services.Videos.InMemory, beacon.services.Downloads.InMemory, beacon.services.Crops.InMemory, beacon.services.Switches.InMemory, beacon.services.Moves.InMemory, beacon.services.Status.InMemory, vial.web.Logs.InMemory }
 
 /// Sends each web route to its handler.
 pub layer WebHandlers: beacon.routes.Web
@@ -80,45 +80,39 @@ pub fn run(settings: beacon.settings.Settings)
         for source in settings.cameras { beacon.recordings.prepare(r, source.camera.id)? }
     }
     beacon.services.Switches.start(settings.cameras, settings.recordings is .Some(_))
-    let signals = std.sys.Signals.open([.Int, .Term])?
-    defer signals.close() ?? ()
     // Live video never finishes on its own, so stopping doesn't wait long for it.
     let opts = vial.web.ServerOptions {
         host: settings.host,
         port: settings.port,
         drain_ms: 200,
     }
-    let (server, handle) = http.BoundServer.bind(vial.web.server_config(opts))?
-    defer handle.release()
-    vial.web.Logs.add("Beacon is listening on http://${settings.host}:${settings.port}")
-
-    scope {
-        // Stops the workers, and with them ffmpeg, once the server is done.
-        defer std.tasks.scope_token().cancel()
-        let workers = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
-        for i in 0..settings.cameras.len() {
-            workers.push_linear(fork { beacon.workers.pictures.watch(settings.cameras[i]) })
-            workers.push_linear(fork { beacon.workers.moves.serve(settings.cameras[i]) })
-            workers.push_linear(fork { beacon.workers.videos.watch(settings.cameras[i], settings.recordings, handle) })
-            workers.push_linear(fork {
-                if settings.recordings is .Some(r) { beacon.workers.motion.watch(settings.cameras[i], r) }
-            })
-        }
-        for _ in 0..beacon.workers.downloads.AT_ONCE {
-            workers.push_linear(fork { beacon.workers.downloads.serve(handle) })
-        }
-        workers.push_linear(fork {
-            if settings.recordings is .Some(r) { beacon.workers.recordings.clean(r) }
-        })
-        workers.push_linear(fork {
-            if settings.recordings is .Some(r) && settings.detector is .Some(d) {
-                beacon.workers.detection.watch(d, settings.cameras, r)
+    vial.web.with_server(opts, { handle, move server =>
+        vial.web.Logs.add("Beacon is listening on http://${settings.host}:${settings.port}")
+        scope {
+            // Stops the workers, and with them ffmpeg, once the server is done.
+            defer std.tasks.scope_token().cancel()
+            let workers = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+            for i in 0..settings.cameras.len() {
+                workers.push_linear(fork { beacon.workers.pictures.watch(settings.cameras[i]) })
+                workers.push_linear(fork { beacon.workers.moves.serve(settings.cameras[i]) })
+                workers.push_linear(fork { beacon.workers.videos.watch(settings.cameras[i], settings.recordings, handle) })
+                workers.push_linear(fork {
+                    if settings.recordings is .Some(r) { beacon.workers.motion.watch(settings.cameras[i], r) }
+                })
             }
-        })
-        defer workers.drain_with({ move w => std.tasks.Task.cancel(move w) })
-        // Parts of the http package Beacon doesn't use.
-        provide { http.Ticker.None, http.SseHub.None, http.WorkerLane.None, http.PipeLane.None } {
-            http.BoundServer.run_on_signals(move server, signals)?
+            for _ in 0..beacon.workers.downloads.AT_ONCE {
+                workers.push_linear(fork { beacon.workers.downloads.serve(handle) })
+            }
+            workers.push_linear(fork {
+                if settings.recordings is .Some(r) { beacon.workers.recordings.clean(r) }
+            })
+            workers.push_linear(fork {
+                if settings.recordings is .Some(r) && settings.detector is .Some(d) {
+                    beacon.workers.detection.watch(d, settings.cameras, r)
+                }
+            })
+            defer workers.drain_with({ move w => std.tasks.Task.cancel(move w) })
+            server.run()?
         }
-    }
+    })?
 }

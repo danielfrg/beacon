@@ -39,7 +39,7 @@ pub fn watch(source: beacon.cameras.Source, recordings: Option<beacon.recordings
         } catch {
             beacon.ffmpeg.Stopped { reason } => {
                 if std.tasks.scope_cancelled() { return }
-                vial.web.Logs.add("$id, video: $reason")
+                vial.web.Logs.error("$id, video: $reason")
                 // Don't hurry a camera that is restarting.
                 pause = std.time.seconds(5)
             }

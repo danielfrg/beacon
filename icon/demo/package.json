@@ -1,0 +1,25 @@
+{
+  "name": "beacon-icon-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync:glb": "node -e 'const fs=require(\"fs\");if(fs.existsSync(\"../out/beacon-lighthouse.glb\")){fs.mkdirSync(\"public\",{recursive:true});fs.copyFileSync(\"../out/beacon-lighthouse.glb\",\"public/beacon-lighthouse.glb\")}'",
+    "predev": "pnpm run sync:glb",
+    "dev": "vite",
+    "prebuild": "pnpm run sync:glb",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings"
+  },
+  "dependencies": {
+    "svelte": "^5.63.0",
+    "three": "^0.183.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@types/three": "^0.183.0",
+    "svelte-check": "^4.8.2",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.5"
+  }
+}

@@ -7,9 +7,9 @@ A deterministic, code-driven **Baku** (headless Blender 5.3) studio for building
 Colors pull directly from **Blood** (`blood-lang.org`) and **Beacon** (`web/src/app.css` & `ios/Beacon/Theme.swift`):
 
 - **Blood crimson (`#DC1F3A`)** + crisp off-white (`#F4F5F7`) — lighthouse stripes & roof
-- **Beacon gold (`#EDB93E` / `#E5BB56`)** — glowing lantern, warm doorway glow, rotating beam & spotlight pool
-- **Beacon pine green (`#2F5A33` / `#2C9A35`)** — mossy summit crown & stylized tiered pine trees
-- **Dark architectural slate (`#1A1E24`)** & iron (`#141820`) on carbon (`#080808`) — coastal cliff facets, outward-flared railed gallery deck, mullions, and finial
+- **Beacon gold (`#EDB93E` / `#E5BB56`)** — glowing lantern, rotating beam & spotlight pool
+- **Beacon pine green (`#2F5A33` / `#3B7541`)** — mossy summit crown & stylized tiered pine trees
+- **Dark architectural slate (`#1A1E24`)** & iron (`#141820`) on carbon (`#080808`) — coastal cliff facets, closed iron door, outward-flared railed gallery deck, mullions, and finial
 
 ## Quick Start
 
@@ -40,6 +40,17 @@ Run the pure Node unit tests (zero Blender startup):
 
 ```zsh
 node --test icon/lib/*.test.mjs
+```
+
+## Interactive WebGL Demo (`icon/demo/`)
+
+A standalone static **Vite + Svelte 5 + Three.js** demo site lives in `icon/demo/`. It loads `icon/out/beacon-lighthouse.glb`, plays the baked 2-second loop with `OrbitControls`, `UnrealBloomPass`, a custom additive volumetric beam shader, and a live sweeping golden `SpotLight`:
+
+```zsh
+cd icon/demo
+pnpm install
+pnpm dev      # live dev server (syncs ../out/beacon-lighthouse.glb automatically)
+pnpm build    # builds static site to icon/demo/dist/
 ```
 
 ## Using the Outputs on Beacon's Website

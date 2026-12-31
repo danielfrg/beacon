@@ -29,6 +29,10 @@ ba --session "$SESSION" script "$SCRIPT_DIR/build.js" \
   --params "$PARAMS_JSON"
 
 echo "2/3 Verifying animated glTF 2.0 binary ($OUT_DIR/beacon-lighthouse.glb)..."
+if [ -d "$SCRIPT_DIR/demo" ]; then
+  mkdir -p "$SCRIPT_DIR/demo/public"
+  cp "$OUT_DIR/beacon-lighthouse.glb" "$SCRIPT_DIR/demo/public/beacon-lighthouse.glb"
+fi
 node -e '
 const fs = require("fs");
 const p = process.argv[1];

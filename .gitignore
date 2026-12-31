@@ -18,3 +18,5 @@ node_modules/
 
 # Icon studio outputs
 /icon/out/
+/icon/demo/dist/
+/icon/demo/public/beacon-lighthouse.glb

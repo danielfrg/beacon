@@ -16,14 +16,18 @@ test("GalleryDeck flares outward (rTop > rBottom) and carries an 8-post handrail
   assert.ok(railing.railRadius + railing.railTubeRadius < gallery.rTop, "handrail must sit inside gallery deck lip");
 });
 
-test("Doorway is a closed dark door seated flush on BasePlinth with no open yellow DoorGlow", () => {
-  const { doorway, plinth } = LIGHTHOUSE_SPECS;
+test("Doorway has warm Beacon-gold DoorGlow seated deeply into BasePlinth with zero bottom gap", () => {
+  const { doorway, doorGlow, plinth } = LIGHTHOUSE_SPECS;
   const doorBottomZ = doorway.centerZ - (doorway.height / 2) * Math.cos((doorway.tiltDeg * Math.PI) / 180);
+  const glowBottomZ = doorGlow.centerZ - (doorGlow.height / 2) * Math.cos((doorGlow.tiltDeg * Math.PI) / 180);
   assert.ok(
-    doorBottomZ <= plinth.z1 + 0.002,
-    `Doorway bottom (${doorBottomZ.toFixed(4)}) floats above BasePlinth top (${plinth.z1})`
+    doorBottomZ <= plinth.z1 - 0.008,
+    `Doorway bottom (${doorBottomZ.toFixed(4)}) is not seated cleanly into BasePlinth (${plinth.z1})`
   );
-  assert.equal(LIGHTHOUSE_SPECS.doorGlow, undefined, "door should be closed dark iron without open yellow DoorGlow");
+  assert.ok(
+    glowBottomZ <= plinth.z1 - 0.008,
+    `DoorGlow bottom (${glowBottomZ.toFixed(4)}) is not seated cleanly into BasePlinth (${plinth.z1})`
+  );
 });
 
 test("BeamCone starts inside LanternCore (zero bulb gap) and clears GalleryRail and RoofCollar", () => {

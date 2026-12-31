@@ -8,40 +8,46 @@ import { LIGHTHOUSE_SPECS } from "./lighthouse.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const iconDir = path.resolve(__dirname, "..");
 
-test("BeamCone clears GalleryDeck outer rim without intersecting", () => {
-  const { beamRig, gallery } = LIGHTHOUSE_SPECS;
+test("GalleryDeck flares outward (rTop > rBottom) and carries an 8-post handrail", () => {
+  const { gallery, railing } = LIGHTHOUSE_SPECS;
+  assert.ok(gallery.rTop > gallery.rBottom, `expected gallery flare rTop (${gallery.rTop}) > rBottom (${gallery.rBottom})`);
+  assert.ok(railing, "expected LIGHTHOUSE_SPECS.railing to be defined");
+  assert.equal(railing.postCount, 8);
+  assert.ok(railing.railRadius + railing.railTubeRadius < gallery.rTop, "handrail must sit inside gallery deck lip");
+});
+
+test("BeamCone clears GalleryRail top without intersecting", () => {
+  const { beamRig, railing } = LIGHTHOUSE_SPECS;
   const pitchRad = (beamRig.pitchDeg * Math.PI) / 180;
-  const galleryOuterR = Math.max(gallery.rBottom, gallery.rTop);
-  const d = galleryOuterR / Math.cos(pitchRad);
+  const railOuterR = railing.railRadius + railing.railTubeRadius;
+  const railTopZ = railing.railZ + railing.railTubeRadius;
+  const d = railOuterR / Math.cos(pitchRad);
   const t = Math.max(0, (d - beamRig.coneNearOffset) / beamRig.coneLength);
   const centerZ = beamRig.centerZ + d * Math.sin(pitchRad);
   const coneR = beamRig.coneNearRadius + t * (beamRig.coneFarRadius - beamRig.coneNearRadius);
   const lowestZ = centerZ - coneR * Math.cos(pitchRad);
 
   assert.ok(
-    lowestZ > gallery.z1 + 0.005,
-    `BeamCone underside (${lowestZ.toFixed(4)}) clips GalleryDeck top (${gallery.z1})`
+    lowestZ > railTopZ + 0.015,
+    `BeamCone underside (${lowestZ.toFixed(4)}) does not clear GalleryRail top (${railTopZ.toFixed(4)}) by >= 15 mm`
   );
 });
 
-test("BeamSpot sits outside LanternCore radius and its cone reaches IconTile", () => {
-  const { beamRig, lanternCore } = LIGHTHOUSE_SPECS;
-  const spotOffset = beamRig.spotRadialOffset ?? 0.14 * Math.cos((beamRig.pitchDeg * Math.PI) / 180);
+test("BeamSpot sits outside GalleryDeck radius and sweeps a pool across the mountain crown", () => {
+  const { beamRig, gallery } = LIGHTHOUSE_SPECS;
   assert.ok(
-    spotOffset > lanternCore.radius + 0.01,
-    `BeamSpot radial offset (${spotOffset.toFixed(4)}) is inside LanternCore (${lanternCore.radius})`
+    beamRig.spotRadialOffset > gallery.rTop + 0.01,
+    `BeamSpot radial offset (${beamRig.spotRadialOffset}) must clear GalleryDeck lip (${gallery.rTop})`
   );
 
-  const spotPitchDeg = beamRig.spotPitchDeg ?? beamRig.pitchDeg;
-  const steepestDeg = Math.abs(spotPitchDeg) + beamRig.spotSizeDeg / 2;
-  const hitRadius = spotOffset + beamRig.centerZ / Math.tan((steepestDeg * Math.PI) / 180);
-  assert.ok(
-    hitRadius < 0.92,
-    `BeamSpot steepest ray misses IconTile flat top (hits z=0 at r=${hitRadius.toFixed(3)})`
-  );
+  const pitchDeg = Math.abs(beamRig.spotPitchDeg);
+  const halfSpot = beamRig.spotSizeDeg / 2;
+  const nearR = beamRig.spotRadialOffset + beamRig.centerZ / Math.tan(((pitchDeg + halfSpot) * Math.PI) / 180);
+  const farR = beamRig.spotRadialOffset + beamRig.centerZ / Math.tan(((pitchDeg - halfSpot) * Math.PI) / 180);
+  assert.ok(nearR > 0.38 && farR < 1.05, `BeamSpot pool [${nearR.toFixed(3)}, ${farR.toFixed(3)}] misses mountain crown`);
 });
 
-test("build.js fails on validation errors and checks BeamCone/GalleryDeck overlaps", () => {
+test("build.js fails on validation errors and checks scene overlaps", () => {
   const src = fs.readFileSync(path.join(iconDir, "build.js"), "utf8");
   assert.match(src, /!validation\.ok|validation\.error_count\s*>\s*0/, "build.js must guard on validation errors");
   assert.match(src, /ba\.scene\.overlaps\(/, "build.js must run ba.scene.overlaps");

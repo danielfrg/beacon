@@ -105,9 +105,12 @@ export function createMaterials(D) {
     nt.links.new(mul.outputs.get("Value"), bsdf.inputs.get("Emission Strength"));
   }
 
-  // Soft translucent light beam cone (no hard polygon edge, fades smoothly at silhouette)
+  // Soft translucent light beam cone (alpha-blended, zero stippling, fades smoothly at edges & far tip)
   const beam = D.materials.new({ name: "BeaconBeam" });
   beam.use_nodes = true;
+  if ("surface_render_method" in beam) {
+    beam.surface_render_method = "BLENDED";
+  }
   {
     const nt = beam.node_tree;
     nt.nodes.clear();
@@ -117,38 +120,57 @@ export function createMaterials(D) {
     const transp = nt.nodes.new("ShaderNodeBsdfTransparent");
     const emit = nt.nodes.new("ShaderNodeEmission");
     emit.inputs.get("Color").default_value = hexToLinearRGBA(PALETTE.beam);
-    emit.inputs.get("Strength").default_value = 2.6;
+    emit.inputs.get("Strength").default_value = 3.2;
 
-    // Layer Weight Facing = 0 at center, 1 at grazing edge -> invert so center is brightest and edges vanish
+    // 1. Radial edge softness: Layer Weight Facing = 0 at center, 1 at grazing edge
     const lw = nt.nodes.new("ShaderNodeLayerWeight");
-    lw.inputs.get("Blend").default_value = 0.55;
+    lw.inputs.get("Blend").default_value = 0.5;
 
     const inv = nt.nodes.new("ShaderNodeMath");
     inv.operation = "SUBTRACT";
     inv.use_clamp = true;
     inv.inputs[0].default_value = 1.0;
 
-    const pow = nt.nodes.new("ShaderNodeMath");
-    pow.operation = "POWER";
-    pow.inputs[1].default_value = 2.2;
+    const edgePow = nt.nodes.new("ShaderNodeMath");
+    edgePow.operation = "POWER";
+    edgePow.inputs[1].default_value = 2.0;
 
-    // Scale opacity with lantern_pulse so beam breathes gently with the lantern
+    // 2. Axial tip fade: Generated Z = 1 at narrow lantern end, 0 at wide far end
+    const texCoord = nt.nodes.new("ShaderNodeTexCoord");
+    const sepXYZ = nt.nodes.new("ShaderNodeSeparateXYZ");
+    const tipPow = nt.nodes.new("ShaderNodeMath");
+    tipPow.operation = "POWER";
+    tipPow.use_clamp = true;
+    tipPow.inputs[1].default_value = 1.8;
+
+    const shapeMask = nt.nodes.new("ShaderNodeMath");
+    shapeMask.operation = "MULTIPLY";
+    shapeMask.use_clamp = true;
+
+    // 3. Scale opacity with keyed scene property `lantern_pulse`
     const attr = nt.nodes.new("ShaderNodeAttribute");
     attr.attribute_type = "VIEW_LAYER";
     attr.attribute_name = "lantern_pulse";
 
     const opacity = nt.nodes.new("ShaderNodeMath");
     opacity.operation = "MULTIPLY";
-    opacity.inputs[1].default_value = 0.24;
+    opacity.inputs[1].default_value = 0.34;
 
     const fac = nt.nodes.new("ShaderNodeMath");
     fac.operation = "MULTIPLY";
     fac.use_clamp = true;
 
     nt.links.new(lw.outputs.get("Facing"), inv.inputs[1]);
-    nt.links.new(inv.outputs.get("Value"), pow.inputs[0]);
+    nt.links.new(inv.outputs.get("Value"), edgePow.inputs[0]);
+
+    nt.links.new(texCoord.outputs.get("Generated"), sepXYZ.inputs.get("Vector"));
+    nt.links.new(sepXYZ.outputs.get("Z"), tipPow.inputs[0]);
+
+    nt.links.new(edgePow.outputs.get("Value"), shapeMask.inputs[0]);
+    nt.links.new(tipPow.outputs.get("Value"), shapeMask.inputs[1]);
+
     nt.links.new(attr.outputs.get("Fac"), opacity.inputs[0]);
-    nt.links.new(pow.outputs.get("Value"), fac.inputs[0]);
+    nt.links.new(shapeMask.outputs.get("Value"), fac.inputs[0]);
     nt.links.new(opacity.outputs.get("Value"), fac.inputs[1]);
 
     nt.links.new(fac.outputs.get("Value"), mix.inputs.get("Fac"));

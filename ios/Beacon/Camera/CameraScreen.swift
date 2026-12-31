@@ -52,31 +52,41 @@ private struct CameraContent: View {
     private var isLarge: Bool { widthClass == .regular && heightClass == .regular }
 
     var body: some View {
-        GeometryReader { geometry in
-            let isWide = !fillsScreen && isLarge && geometry.size.width > geometry.size.height
-            let video = isWide ? wideVideo(in: geometry.size) : nil
-            // The video stays the same view in all of them, so that it goes on.
-            VStack(spacing: 0) {
-                HStack(alignment: .top, spacing: Self.edge) {
-                    stage
-                        .clipShape(RoundedRectangle(cornerRadius: isWide ? 16 : 0, style: .continuous))
-                        .frame(width: video?.width, height: video?.height)
-                        .frame(maxHeight: fillsScreen || isWide ? nil : geometry.size.width * 9 / 16)
-                    if isWide, showsEvents { visits }
+        ZStack {
+            GeometryReader { geometry in
+                let isWide = !fillsScreen && isLarge && geometry.size.width > geometry.size.height
+                let video = isWide ? wideVideo(in: geometry.size) : nil
+                // The video stays the same view in all of them, so that it goes on.
+                VStack(spacing: 0) {
+                    HStack(alignment: .top, spacing: Self.edge) {
+                        stage
+                            .clipShape(RoundedRectangle(cornerRadius: isWide ? 16 : 0, style: .continuous))
+                            .frame(width: video?.width, height: video?.height)
+                            .frame(maxHeight: fillsScreen || isWide ? nil : geometry.size.width * 9 / 16)
+                        if isWide, showsEvents { visits }
+                    }
+                    .padding(.horizontal, isWide ? Self.edge : 0)
+                    if isWide {
+                        Spacer(minLength: 0)
+                        widePanel
+                    } else if !fillsScreen {
+                        panel
+                    }
                 }
-                .padding(.horizontal, isWide ? Self.edge : 0)
-                if isWide {
-                    Spacer(minLength: 0)
-                    widePanel
-                } else if !fillsScreen {
-                    panel
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .toolbar { if isWide { panelButtons } }
+            }
+            .background(fillsScreen ? Color.black : Color(.systemBackground))
+            .ignoresSafeArea(edges: fillsScreen ? .all : [])
+
+            if fillsScreen {
+                if isLarge {
+                    largeFullScreen
+                } else {
+                    fullScreenOverlay
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .toolbar { if isWide { panelButtons } }
         }
-        .background(fillsScreen ? Color.black : Color(.systemBackground))
-        .ignoresSafeArea(edges: fillsScreen ? .all : [])
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(fillsScreen ? .hidden : .visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
@@ -96,7 +106,7 @@ private struct CameraContent: View {
                 try? await Task.sleep(for: .seconds(1))
             }
         }
-        .task(id: showsOverlay) {
+        .task(id: "\(showsOverlay)-\(fillsScreen)") {
             guard showsOverlay else { return }
             try? await Task.sleep(for: .seconds(4))
             if !Task.isCancelled { withAnimation { showsOverlay = false } }
@@ -207,32 +217,23 @@ private struct CameraContent: View {
         .overlay(alignment: .topLeading) { if !fillsScreen { badge.padding(10) } }
         .overlay(alignment: .bottomTrailing) {
             if !fillsScreen, showsOverlay || isLarge {
-                Button { withAnimation { isFull = true } } label: {
+                Button { withAnimation { isFull = true; showsOverlay = true } } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right").modifier(OverVideo())
                 }
                 .accessibilityLabel("Full screen")
                 .padding(8)
             }
         }
-        .overlay(alignment: .top) { moving.padding(.top, fillsScreen ? 20 : 10) }
-        .overlay(alignment: fillsScreen ? .trailing : .bottomLeading) {
-            if model.camera.canMove, model.mode == .live, !fillsScreen || showsOverlay || model.mover.isOn {
+        .overlay(alignment: .top) { if !fillsScreen { moving.padding(.top, 10) } }
+        .overlay(alignment: .bottomLeading) {
+            if !fillsScreen, model.camera.canMove, model.mode == .live {
                 Button { withAnimation { model.mover.toggle() } } label: {
                     Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
                         .modifier(OverVideo(isOn: model.mover.isOn))
                 }
                 .accessibilityLabel("Move the camera")
                 .accessibilityAddTraits(model.mover.isOn ? .isSelected : [])
-                .padding(fillsScreen ? 56 : 8)
-            }
-        }
-        .overlay {
-            if fillsScreen {
-                if isLarge {
-                    largeFullScreen
-                } else if showsOverlay {
-                    fullScreenControls.transition(.opacity)
-                }
+                .padding(8)
             }
         }
     }
@@ -240,10 +241,21 @@ private struct CameraContent: View {
     /// The moment and the way back, and the rest after a tap.
     private var largeFullScreen: some View {
         Color.clear.aspectRatio(16 / 9, contentMode: .fit)
-            .overlay(alignment: .topLeading) { badge }
+            .overlay(alignment: .topLeading) { fullScreenBadge }
+            .overlay(alignment: .top) { moving }
+            .overlay(alignment: .bottomLeading) {
+                if model.camera.canMove, model.mode == .live, showsOverlay || model.mover.isOn {
+                    Button { withAnimation { model.mover.toggle() } } label: {
+                        Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                            .modifier(FullScreenButton(isOn: model.mover.isOn))
+                    }
+                    .accessibilityLabel("Move the camera")
+                    .accessibilityAddTraits(model.mover.isOn ? .isSelected : [])
+                }
+            }
             .overlay(alignment: .bottomTrailing) {
                 Button { withAnimation { isFull = false } } label: {
-                    Image(systemName: "arrow.down.right.and.arrow.up.left").modifier(OverVideo())
+                    Image(systemName: "arrow.down.right.and.arrow.up.left").modifier(FullScreenButton())
                 }
                 .accessibilityLabel("Leave full screen")
             }
@@ -253,7 +265,7 @@ private struct CameraContent: View {
 
     private var floatingTransport: some View {
         Transport(model: model)
-            .padding(.horizontal, 16).padding(.vertical, 6)
+            .padding(.horizontal, 14).padding(.vertical, 6)
             .frame(maxWidth: 480)
             .background(.ultraThinMaterial, in: Capsule())
             .environment(\.colorScheme, .dark)
@@ -283,8 +295,9 @@ private struct CameraContent: View {
         if model.mover.isOn {
             Text(model.mover.problem ?? (model.mover.isTurning ? "Turning…" : "Drag or tap to turn"))
                 .font(.caption.weight(.semibold)).foregroundStyle(.white)
-                .padding(.horizontal, 9).padding(.vertical, 5)
-                .background(.black.opacity(0.5), in: Capsule())
+                .padding(.horizontal, 11).padding(.vertical, 6)
+                .background(.ultraThinMaterial, in: Capsule())
+                .environment(\.colorScheme, .dark)
                 .allowsHitTesting(false)
         }
     }
@@ -293,7 +306,7 @@ private struct CameraContent: View {
         model.mode == .live ? model.live.state == .connecting : !model.recording.isReady
     }
 
-    private var badge: some View {
+    private var badgeContent: some View {
         HStack(spacing: 5) {
             if model.mode == .live {
                 Circle().fill(model.live.state == .playing ? .red : .gray).frame(width: 7, height: 7)
@@ -304,27 +317,89 @@ private struct CameraContent: View {
         }
         .font(.caption.weight(.semibold))
         .foregroundStyle(.white)
-        .padding(.horizontal, 9).padding(.vertical, 5)
-        .background(.black.opacity(0.5), in: Capsule())
+        .lineLimit(1)
+        .fixedSize()
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
     }
 
-    private var fullScreenControls: some View {
-        VStack {
-            HStack(spacing: 12) {
-                Button { if isFull { withAnimation { isFull = false } } else { dismiss() } } label: {
-                    Image(systemName: isFull ? "arrow.down.right.and.arrow.up.left" : "chevron.left").modifier(OverVideo())
+    private var badge: some View {
+        badgeContent
+            .padding(.horizontal, 9).padding(.vertical, 5)
+            .background(.black.opacity(0.5), in: Capsule())
+    }
+
+    private var fullScreenBadge: some View {
+        badgeContent
+            .padding(.horizontal, 11).padding(.vertical, 6)
+            .background(.ultraThinMaterial, in: Capsule())
+            .environment(\.colorScheme, .dark)
+    }
+
+    private var fullScreenOverlay: some View {
+        ZStack {
+            if showsOverlay {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 120)
+                    Spacer(minLength: 0)
+                    LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 120)
                 }
-                .accessibilityLabel(isFull ? "Leave full screen" : "Back")
-                Text(model.camera.name).font(.headline).foregroundStyle(.white).shadow(radius: 4)
-                Spacer()
-                badge
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .transition(.opacity)
             }
-            Spacer()
-            floatingTransport
+
+            VStack(spacing: 0) {
+                VStack(spacing: 10) {
+                    HStack(spacing: 12) {
+                        if showsOverlay {
+                            Button { if isFull { withAnimation { isFull = false } } else { dismiss() } } label: {
+                                Image(systemName: isFull ? "arrow.down.right.and.arrow.up.left" : "chevron.left")
+                                    .modifier(FullScreenButton())
+                            }
+                            .accessibilityLabel(isFull ? "Leave full screen" : "Back")
+
+                            Text(model.camera.name)
+                                .font(.headline)
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        if showsOverlay {
+                            fullScreenBadge
+                        }
+
+                        if model.camera.canMove, model.mode == .live, showsOverlay || model.mover.isOn {
+                            Button { withAnimation { model.mover.toggle() } } label: {
+                                Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                                    .modifier(FullScreenButton(isOn: model.mover.isOn))
+                            }
+                            .accessibilityLabel("Move the camera")
+                            .accessibilityAddTraits(model.mover.isOn ? .isSelected : [])
+                        }
+                    }
+                    .frame(minHeight: 40)
+
+                    moving
+                }
+                .transition(.opacity)
+
+                Spacer(minLength: 0)
+
+                if showsOverlay {
+                    floatingTransport
+                        .transition(.opacity)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, heightClass == .compact ? 12 : 8)
+            .padding(.bottom, heightClass == .compact ? 8 : 12)
         }
-        .padding(.horizontal, 56).padding(.vertical, 20)
     }
 
     // MARK: below it
@@ -493,6 +568,8 @@ private struct Transport<Leading: View, Trailing: View>: View {
             HStack(spacing: 14) {
                 Button { model.goLive() } label: {
                     Text("LIVE").font(.caption.bold())
+                        .lineLimit(1)
+                        .fixedSize()
                         .foregroundStyle(isLive ? Color.white : .secondary)
                         .padding(.horizontal, 9).padding(.vertical, 5)
                         .background(isLive ? AnyShapeStyle(Color.red) : AnyShapeStyle(.quaternary), in: Capsule())
@@ -502,42 +579,54 @@ private struct Transport<Leading: View, Trailing: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            HStack(spacing: 18) {
-                icon("gobackward.10", "Back 10 seconds") { model.skip(-10 * .second) }
-                    .disabled(model.history.clips.isEmpty)
+            HStack(spacing: 12) {
+                icon("gobackward.10", "Back 10 seconds", isDisabled: model.history.clips.isEmpty) {
+                    model.skip(-10 * .second)
+                }
                 icon(isLive || model.recording.isPlaying ? "pause.fill" : "play.fill",
-                     isLive || model.recording.isPlaying ? "Pause" : "Play") { model.togglePlaying() }
-                    .font(.title2)
-                    .disabled(isLive)
-                icon("goforward.10", "Forward 10 seconds") { model.skip(10 * .second) }
-                    .disabled(isLive)
+                     isLive || model.recording.isPlaying ? "Pause" : "Play",
+                     font: .title2, isDisabled: isLive) {
+                    model.togglePlaying()
+                }
+                icon("goforward.10", "Forward 10 seconds", isDisabled: isLive) {
+                    model.skip(10 * .second)
+                }
             }
 
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 trailing
                 Menu {
                     Picker("Speed", selection: $model.speed) {
                         ForEach(speeds, id: \.self) { Text("\(Int($0))×").tag($0) }
                     }
                 } label: {
-                    Text("\(Int(model.speed))×").font(.subheadline.weight(.semibold).monospacedDigit())
-                        .frame(width: 38, height: 44).contentShape(Rectangle())
+                    Text("\(Int(model.speed))×")
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .lineLimit(1)
+                        .fixedSize()
+                        .frame(width: 34, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Speed")
                 .disabled(isLive)
+                .opacity(isLive ? 0.35 : 1)
                 icon(model.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                     model.isMuted ? "Turn sound on" : "Turn sound off") { model.isMuted.toggle() }
+                     model.isMuted ? "Turn sound on" : "Turn sound off", isDisabled: false) {
+                    model.isMuted.toggle()
+                }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .foregroundStyle(Color.primary)
     }
 
-    private func icon(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+    private func icon(_ symbol: String, _ label: String, font: Font = .title3, isDisabled: Bool,
+                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.title3).frame(width: 40, height: 44).contentShape(Rectangle())
+            Image(systemName: symbol).font(font).frame(width: 38, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel(label)
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.35 : 1)
     }
 }
 
@@ -576,6 +665,20 @@ private struct OverVideo: ViewModifier {
         content.font(.subheadline.weight(.semibold)).foregroundStyle(isOn ? .black : .white)
             .frame(width: 36, height: 36)
             .background(isOn ? .white : .black.opacity(0.5), in: Circle())
+    }
+}
+
+private struct FullScreenButton: ViewModifier {
+    var isOn = false
+
+    func body(content: Content) -> some View {
+        content.font(.subheadline.weight(.semibold)).foregroundStyle(isOn ? .black : .white)
+            .frame(width: 40, height: 40)
+            .background(
+                isOn ? AnyShapeStyle(Color.white) : AnyShapeStyle(.ultraThinMaterial),
+                in: Circle()
+            )
+            .environment(\.colorScheme, .dark)
     }
 }
 

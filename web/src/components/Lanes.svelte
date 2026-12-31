@@ -56,7 +56,12 @@
       camera,
       recorded: pathOf(spansOf(clips[camera.id] ?? []), 1),
       motion: pathOf(motion[camera.id] ?? [], 1.5),
-      seen: pathOf(events.filter((event) => event.camera === camera.id), 5),
+      seen: pathOf(
+        events
+          .filter((event) => event.camera === camera.id)
+          .sort((a, b) => a.start - b.start),
+        5,
+      ),
     })),
   );
   const place = $derived(at === undefined ? width : x(at));

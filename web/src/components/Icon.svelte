@@ -14,6 +14,9 @@
     sound: "M11 5L6.5 9H3v6h3.5L11 19zM15 9a4 4 0 0 1 0 6M17.8 6.2a8 8 0 0 1 0 11.6",
     silent: "M11 5L6.5 9H3v6h3.5L11 19zM16 9.5l5 5M21 9.5l-5 5",
     down: "M7 10l5 5 5-5",
+    refresh: "M20 11a8 8 0 0 0-14.5-4.6M4 4v5h5M4 13a8 8 0 0 0 14.5 4.6M20 20v-5h-5",
+    copy: "M9 9h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1",
+    check: "M5 12.5l4.5 4.5L19 7.5",
   } as const;
   /** Filled in. */
   const shapes = { play: "M8 5l11 7-11 7z", pause: "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" } as const;

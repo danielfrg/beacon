@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "../../components/Icon.svelte";
   import { loadFrom } from "../../lib/recordings";
   import { formatDay, formatTime } from "../../lib/time";
   import type { LogLine } from "../../lib/types";
@@ -11,6 +12,7 @@
   let search = $state("");
   let level = $state<Level>("all");
   let copied = $state(false);
+  let refreshNonce = $state(0);
 
   const visible = $derived.by(() => {
     if (!lines) return [];
@@ -25,6 +27,7 @@
 
   $effect(() => {
     const isPaused = paused;
+    void refreshNonce;
     const stop = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function refresh() {
@@ -71,8 +74,35 @@
     {/each}
   </div>
   <div class="actions">
-    <button type="button" onclick={() => (paused = !paused)}>{paused ? "Resume" : "Pause"}</button>
-    <button type="button" disabled={visible.length === 0} onclick={copyVisible}>{copied ? "Copied" : "Copy"}</button>
+    <button
+      type="button"
+      class="icon"
+      title={paused ? "Resume auto-refresh" : "Pause auto-refresh"}
+      aria-label={paused ? "Resume auto-refresh" : "Pause auto-refresh"}
+      aria-pressed={paused}
+      onclick={() => (paused = !paused)}
+    >
+      <Icon name={paused ? "play" : "pause"} />
+    </button>
+    <button
+      type="button"
+      class="icon"
+      title="Refresh now"
+      aria-label="Refresh now"
+      onclick={() => (refreshNonce += 1)}
+    >
+      <Icon name="refresh" />
+    </button>
+    <button
+      type="button"
+      class="icon"
+      disabled={visible.length === 0}
+      title={copied ? "Copied" : "Copy visible log lines"}
+      aria-label="Copy visible log lines"
+      onclick={copyVisible}
+    >
+      <Icon name={copied ? "check" : "copy"} />
+    </button>
   </div>
 </div>
 
@@ -129,6 +159,9 @@
   }
 
   button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     min-height: 2rem;
     padding: 0 0.6rem;
     border: 0;
@@ -139,6 +172,16 @@
     font-size: 0.75rem;
     font-weight: 560;
     cursor: pointer;
+  }
+
+  button.icon {
+    width: 2rem;
+    padding: 0;
+  }
+
+  button.icon :global(svg) {
+    width: 0.95rem;
+    height: 0.95rem;
   }
 
   button:hover:not(:disabled) {
@@ -157,7 +200,7 @@
 
   ol {
     margin: 0;
-    padding: 0.5rem 0.75rem;
+    padding: 0.5rem 0;
     border-radius: var(--radius);
     background: var(--panel);
     font-family: var(--mono);
@@ -170,8 +213,8 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0 0.75rem;
-    padding: 0 0.25rem;
-    border-radius: 3px;
+    padding: 0 0.75rem;
+    border-radius: 0;
   }
 
   li[data-level="error"] {

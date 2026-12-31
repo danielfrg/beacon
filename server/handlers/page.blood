@@ -1,0 +1,12 @@
+namespace beacon.handlers
+
+const PAGE_HEAD: str = """
+<script>
+// The theme chosen in web/src/lib/theme.svelte.ts, before anything is drawn.
+try { document.documentElement.dataset.theme = localStorage.getItem("theme") ?? "System" } catch {}
+</script>
+"""
+
+pub fn page_options() -> vial.web.DocumentOptions {
+    vial.web.DocumentOptions { title: "Beacon", head_html: PAGE_HEAD }
+}

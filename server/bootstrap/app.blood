@@ -2,13 +2,13 @@ namespace beacon.bootstrap
 
 /// The app: the routes, the handlers that answer them and the services the handlers use.
 /// `main` adds what depends on the settings: the cameras and the frontend.
-pub bundle App = { beacon.routes.WithStreams, beacon.routes.Web.App, WebHandlers, ApiHandlers, beacon.services.Pictures.InMemory, beacon.services.Videos.InMemory, beacon.services.Downloads.InMemory, beacon.services.Crops.InMemory, beacon.services.Switches.InMemory, beacon.services.Moves.InMemory, beacon.services.Status.InMemory, beacon.services.Logs.InMemory }
+pub bundle App = { beacon.routes.WithStreams, beacon.routes.Web.Http.App, WebHandlers, ApiHandlers, beacon.services.Pictures.InMemory, beacon.services.Videos.InMemory, beacon.services.Downloads.InMemory, beacon.services.Crops.InMemory, beacon.services.Switches.InMemory, beacon.services.Moves.InMemory, beacon.services.Status.InMemory, vial.web.Logs.InMemory }
 
 /// Sends each web route to its handler.
 pub layer WebHandlers: beacon.routes.Web
     needs {
         beacon.routes.Api, beacon.services.Cameras, beacon.services.Recordings, beacon.services.Switches,
-        beacon.services.Config, beacon.services.WebFiles, beacon.inertia.Assets, std.sys.Fs,
+        beacon.services.Config, vial.web.WebFiles, vial.web.Assets, std.sys.Fs,
     } {
     fn cameras(req: http.Request) -> http.Response { beacon.handlers.cameras.index(req) }
     fn camera(id: str, req: http.Request) -> http.Response fails { std.NotFound } {
@@ -16,16 +16,16 @@ pub layer WebHandlers: beacon.routes.Web
     }
     fn events(req: http.Request) -> http.Response { beacon.handlers.events.index(req) }
     fn settings(req: http.Request) -> http.Response { beacon.handlers.settings.show(req) }
-    fn asset(file: str) -> http.Response fails { std.NotFound } { beacon.handlers.assets.show(file)? }
+    fn asset(req: http.Request, file: str) -> http.Response { beacon.handlers.assets.show(req, file) }
     fn health() -> str { beacon.handlers.health.show() }
-    fn api(mut r: http.At<beacon.routes.Api.Routes>) -> http.Response { beacon.routes.Api.handle(mut r) }
+    fn api(mut r: http.At<beacon.routes.Api.Http.Routes>) -> http.Response { beacon.routes.Api.Http.handle(mut r) }
 }
 
 /// Sends each API route to its handler.
 pub layer ApiHandlers: beacon.routes.Api
     needs {
         beacon.services.Cameras, beacon.services.Pictures, beacon.services.Recordings, beacon.services.Switches,
-        beacon.services.Moves, beacon.services.Status, beacon.services.Logs, beacon.services.Config,
+        beacon.services.Moves, beacon.services.Status, vial.web.Logs, beacon.services.Config,
         std.sys.Fs, std.sys.Clock, std.sys.Process,
     } {
     fn cameras() -> Vec<beacon.cameras.Camera> { beacon.handlers.api.cameras.index() }
@@ -53,18 +53,17 @@ pub layer ApiHandlers: beacon.routes.Api
         beacon.handlers.api.moves.create(id, by)?
     }
     fn status() -> beacon.handlers.api.system.Status { beacon.handlers.api.system.status() }
-    fn logs() -> Vec<beacon.services.LogLine> { beacon.services.Logs.list() }
+    fn logs() -> Vec<vial.web.LogLine> { vial.web.Logs.list() }
     fn recording(id: str, file: str, req: http.Request) -> http.Response fails { std.NotFound } {
         beacon.handlers.api.recordings.show(id, file, req)?
     }
 }
 
 /// The frontend the pages load: Vite's dev server when `BEACON_VITE` is set, the built one if not.
-pub fn frontend(settings: beacon.settings.Settings) -> beacon.inertia.Frontend
+pub fn frontend(settings: beacon.settings.Settings) -> vial.web.Frontend
     needs { std.sys.Fs }
-    fails { beacon.inertia.NotBuilt } {
-    if settings.vite is .Some(url) { return beacon.inertia.dev(url) }
-    beacon.inertia.built(settings.web)?
+    fails { vial.web.NotBuilt } {
+    vial.web.load_frontend(settings.web, settings.vite)?
 }
 
 /// Runs the whole app: serves until Ctrl-C, and watches the cameras in the
@@ -73,7 +72,7 @@ pub fn run(settings: beacon.settings.Settings)
     needs {
         http.Exchange, beacon.services.Pictures, beacon.services.Videos, beacon.services.Downloads,
         beacon.services.Crops, beacon.services.Switches, beacon.services.Moves, beacon.services.Status,
-        beacon.services.Logs, std.tasks.Tasks, std.sys.Random, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Process, std.sys.Fs,
+        vial.web.Logs, std.tasks.Tasks, std.sys.Random, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Process, std.sys.Fs,
     }
     fails { std.sys.IoError, http.RouteConflict } {
     // Better to not start than to find out later that nothing was recorded.
@@ -84,9 +83,14 @@ pub fn run(settings: beacon.settings.Settings)
     let signals = std.sys.Signals.open([.Int, .Term])?
     defer signals.close() ?? ()
     // Live video never finishes on its own, so stopping doesn't wait long for it.
-    let (server, handle) = http.BoundServer.bind(http.ServerConfig { addr: settings.host.bits(), port: settings.port, drain_ms: 200 })?
+    let opts = vial.web.ServerOptions {
+        host: settings.host,
+        port: settings.port,
+        drain_ms: 200,
+    }
+    let (server, handle) = http.BoundServer.bind(vial.web.server_config(opts))?
     defer handle.release()
-    beacon.services.Logs.add("Beacon is listening on http://${settings.host}:${settings.port}")
+    vial.web.Logs.add("Beacon is listening on http://${settings.host}:${settings.port}")
 
     scope {
         // Stops the workers, and with them ffmpeg, once the server is done.

@@ -7,7 +7,7 @@ const LINGER: u64 = 10
 /// Reads one camera's video, and wakes `server` to send it on. All the time with `recordings`, and
 /// otherwise while somebody watches. Runs until the app stops.
 pub fn watch(source: beacon.cameras.Source, recordings: Option<beacon.recordings.Settings>, server: http.ServerHandle)
-    needs { beacon.services.Videos, beacon.services.Switches, std.sys.Process, std.sys.Fs, beacon.services.Logs, std.tasks.Tasks } {
+    needs { beacon.services.Videos, beacon.services.Switches, std.sys.Process, std.sys.Fs, vial.web.Logs, std.tasks.Tasks } {
     let id = source.camera.id.clone()
     let pause = std.time.millis(100)
     loop {
@@ -39,7 +39,7 @@ pub fn watch(source: beacon.cameras.Source, recordings: Option<beacon.recordings
         } catch {
             beacon.ffmpeg.Stopped { reason } => {
                 if std.tasks.scope_cancelled() { return }
-                beacon.services.Logs.add("$id, video: $reason")
+                vial.web.Logs.add("$id, video: $reason")
                 // Don't hurry a camera that is restarting.
                 pause = std.time.seconds(5)
             }

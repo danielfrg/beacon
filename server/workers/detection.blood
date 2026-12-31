@@ -5,7 +5,7 @@ namespace beacon.workers.detection
 pub fn watch(
     settings: beacon.detection.Settings, cameras: [beacon.cameras.Source], recordings: beacon.recordings.Settings,
 ) needs {
-    beacon.services.Crops, beacon.services.Status, beacon.services.Logs,
+    beacon.services.Crops, beacon.services.Status, vial.web.Logs,
     std.sys.Process, std.sys.Fs, std.sys.Clock, std.tasks.Tasks,
 } {
     let followers: Vec<beacon.events.Follower> = []
@@ -16,7 +16,7 @@ pub fn watch(
             beacon.detection.Stopped { reason } => {
                 beacon.services.Crops.set_side(.None)
                 beacon.services.Status.set_detector("failed", settings.device)
-                if !std.tasks.scope_cancelled() { beacon.services.Logs.add("detector: $reason") }
+                if !std.tasks.scope_cancelled() { vial.web.Logs.add("detector: $reason") }
             }
         }
         std.tasks.sleep(std.time.seconds(10)) catch {
@@ -34,7 +34,7 @@ fn look(
     settings: beacon.detection.Settings, cameras: [beacon.cameras.Source], recordings: beacon.recordings.Settings,
     mut followers: Vec<beacon.events.Follower>,
 ) needs {
-    beacon.services.Crops, beacon.services.Status, beacon.services.Logs,
+    beacon.services.Crops, beacon.services.Status, vial.web.Logs,
     std.sys.Process, std.sys.Fs, std.sys.Clock, std.tasks.Tasks,
 } fails { beacon.detection.Stopped } {
     let model = beacon.detection.fetch(settings.model, settings.dir)?
@@ -43,7 +43,7 @@ fn look(
     defer beacon.detection.Program.stop(move program)
     beacon.services.Crops.set_side(.Some(program.side))
     beacon.services.Status.set_detector("running", settings.device)
-    beacon.services.Logs.add("detector: running (${settings.device})")
+    vial.web.Logs.add("detector: running (${settings.device})")
 
     loop {
         let crop = beacon.services.Crops.take()
@@ -72,7 +72,7 @@ fn look(
 
 /// Saves events, and their pictures of `side` by `side`, unless that is 0.
 fn save(recordings: beacon.recordings.Settings, updates: [beacon.events.Update], side: u64)
-    needs { beacon.services.Logs, std.sys.Process, std.sys.Fs } {
+    needs { vial.web.Logs, std.sys.Process, std.sys.Fs } {
     for u in updates {
         try {
             beacon.recordings.save_event(recordings, u.event)?
@@ -80,8 +80,8 @@ fn save(recordings: beacon.recordings.Settings, updates: [beacon.events.Update],
                 beacon.recordings.save_event_picture(recordings, u.event, beacon.ffmpeg.jpeg(picture, side)?)?
             }
         } catch {
-            beacon.ffmpeg.Stopped { reason } => beacon.services.Logs.add("${u.event.camera}: no picture of an event: $reason"),
-            e => beacon.services.Logs.add("${u.event.camera}: can't save an event: $e"),
+            beacon.ffmpeg.Stopped { reason } => vial.web.Logs.add("${u.event.camera}: no picture of an event: $reason"),
+            e => vial.web.Logs.add("${u.event.camera}: can't save an event: $e"),
         }
     }
 }

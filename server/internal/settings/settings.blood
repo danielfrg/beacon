@@ -34,8 +34,9 @@ pub fn load() -> Settings needs { std.sys.Env, std.sys.Fs } fails { Invalid } {
         toml.Error { line, msg, .. } => fail Invalid { message: "$config, line $line: $msg" }
     }
     Settings {
-        host: load_host()?,
-        port: load_port()?,
+        // Only this computer unless it is set, because Beacon has no login.
+        host: vial.web.env_host("BEACON_HOST") catch { vial.web.InvalidSetting { message } => fail Invalid { message } },
+        port: vial.web.env_port("BEACON_PORT", DEFAULT_PORT) catch { vial.web.InvalidSetting { message } => fail Invalid { message } },
         web: std.sys.Env.var("BEACON_WEB") ?? "../web/dist",
         vite: std.sys.Env.var("BEACON_VITE"),
         config: without_passwords(text),
@@ -43,17 +44,4 @@ pub fn load() -> Settings needs { std.sys.Env, std.sys.Fs } fails { Invalid } {
         recordings: parse_recordings(doc)?,
         detector: parse_detector(doc)?,
     }
-}
-
-/// Only this computer unless it is set, because Beacon has no login.
-fn load_host() -> std.sys.Ipv4Addr needs { std.sys.Env } fails { Invalid } {
-    let .Some(text) = std.sys.Env.var("BEACON_HOST") else { return std.sys.Ipv4Addr.LOCALHOST }
-    std.sys.Ipv4Addr.parse(text) ?? fail Invalid { message: "BEACON_HOST is not an address like 0.0.0.0: $text" }
-}
-
-fn load_port() -> u16 needs { std.sys.Env } fails { Invalid } {
-    let .Some(text) = std.sys.Env.var("BEACON_PORT") else { return DEFAULT_PORT }
-    let port = std.num.parse_u64(text) ?? 0
-    if port == 0 || port > 65535 { fail Invalid { message: "BEACON_PORT is not a port: $text" } }
-    port.to_u16()
 }

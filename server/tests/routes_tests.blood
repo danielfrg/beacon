@@ -11,7 +11,7 @@ layer OneCamera: beacon.services.Cameras {
 
 fn porch() -> beacon.cameras.Camera { beacon.cameras.Camera { id: "porch", name: "Porch", can_move: true } }
 
-layer TestFiles: beacon.services.WebFiles {
+layer TestFiles: vial.web.WebFiles {
     fn dir() -> str { "/web" }
 }
 
@@ -43,8 +43,8 @@ layer TestRecordings: beacon.services.Recordings {
     }
 }
 
-layer TestAssets: beacon.inertia.Assets {
-    fn current() -> beacon.inertia.Frontend { beacon.inertia.Frontend { tags: "", version: "v1" } }
+layer TestAssets: vial.web.Assets {
+    fn current() -> vial.web.Frontend { vial.web.Frontend { tags: "", version: "v1" } }
 }
 
 layer TestConfig: beacon.services.Config {
@@ -61,7 +61,7 @@ fn sources() -> Vec<beacon.cameras.Source> {
 
 /// The app over that camera, with files in memory.
 bundle TestApp = {
-    beacon.routes.Web.App,
+    beacon.routes.Web.Http.App,
     beacon.bootstrap.WebHandlers,
     beacon.bootstrap.ApiHandlers,
     OneCamera,
@@ -73,7 +73,7 @@ bundle TestApp = {
     beacon.services.Switches.InMemory,
     beacon.services.Moves.InMemory,
     beacon.services.Status.InMemory,
-    beacon.services.Logs.InMemory,
+    vial.web.Logs.InMemory,
     std.sys.MemFs,
     std.sys.Clock.Live,
     std.sys.SystemProcess,
@@ -120,6 +120,12 @@ test "a camera's newest picture is a JPEG no cache keeps" {
 
 test "the home page is given every camera" {
     provide { TestApp } {
+        let html = http.call(.Get, "/")
+        assert html.status == 200
+        assert html.content_type.starts_with("text/html")
+        let .Text(doc) = html.body else { assert false; return }
+        assert doc.contains("<title>Beacon</title>")
+        assert doc.contains("document.documentElement.dataset.theme")
         let res = http.call(.Get, "/", VISIT)
         assert res.status == 200
         assert res.body == .Text(r#"{"component":"Cameras/Index","props":{"cameras":[{"id":"porch","name":"Porch","can_move":true}]},"url":"/","version":"v1"}"#)
@@ -271,7 +277,7 @@ test "what Beacon does with a camera can be changed, and that is in the log" {
         assert http.call(.Put, "/api/cameras/attic/switches", json, off).status == 404
         assert !beacon.services.Switches.of("attic").on
 
-        let said = beacon.services.Logs.list().map({ l => l.text.clone() })
+        let said = vial.web.Logs.list().map({ l => l.text.clone() })
         assert said == ["porch: recording turned off", "porch: detection turned off"]
         let .Text(log) = http.call(.Get, "/api/logs").body else { assert false; return }
         assert log.contains("porch: recording turned off")
@@ -302,12 +308,12 @@ test "the status says how things are" {
 }
 
 test "the log has a limit" {
-    provide { std.sys.SystemStdio, std.sys.Clock.Live, beacon.services.Logs.InMemory } {
+    provide { std.sys.SystemStdio, std.sys.Clock.Live, vial.web.Logs.InMemory } {
         let long = "a".repeat(2000)
-        beacon.services.Logs.add(long)
-        assert beacon.services.Logs.list()[0].text.len() < 600
-        for i in 0..600 { beacon.services.Logs.add("$i") }
-        let lines = beacon.services.Logs.list()
+        vial.web.Logs.add(long)
+        assert vial.web.Logs.list()[0].text.len() < 600
+        for i in 0..600 { vial.web.Logs.add("$i") }
+        let lines = vial.web.Logs.list()
         assert lines.len() == 500
         assert lines[499].text == "599"
     }

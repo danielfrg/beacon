@@ -1,16 +1,20 @@
 Package {
     name: "beacon"
     version: "0.1.0"
-    toolchain: "0.0.19"
+    toolchain: "0.0.24"
     entry: "beacon.main"
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "toml", source: .Blood }
+        Dep { name: "vial", source: .Git { url: "https://github.com/danielfrg/vial.git", branch: "main" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
     ]
-    // What the http package's own dependencies may use.
+    // What the packages' own dependencies may use.
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }
         Grant { via: ["http", "tls"], caps: [.Fs] }
         Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+        Grant { via: ["vial", "sql"], caps: [.Clock] }
+        Grant { via: ["vial", "sql.sqlite"], caps: [.Clock, .Fs, .Stdio] }
+        Grant { via: ["vial", "sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Stdio] }
     ]
 }

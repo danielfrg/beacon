@@ -26,12 +26,12 @@ For a Coral on USB, set `device = "coral"` and a model made for it, and add
 
 ## Development
 
-Dependencies are: [Blood](https://blood-lang.org/), ffmpeg, Node, pnpm and watchexec.
+Dependencies are: [Blood](https://blood-lang.org/), ffmpeg, Node, pnpm, just and watchexec.
 
 Copy `beacon.example.toml` to `beacon.toml`, add your cameras, and:
 
 ```sh
-just install  # for pnpm and other deps
+just install  # fetch Blood deps and install web deps
 just dev
 ```
 

@@ -5,7 +5,7 @@ namespace beacon.workers.motion
 pub fn watch(source: beacon.cameras.Source, recordings: beacon.recordings.Settings)
     needs {
         beacon.services.Crops, beacon.services.Switches, beacon.services.Moves, std.sys.Process, std.sys.Fs, std.sys.Clock,
-        beacon.services.Logs, std.tasks.Tasks,
+        vial.web.Logs, std.tasks.Tasks,
     } {
     let id = source.camera.id.clone()
     let url = source.small_url ?? source.url.clone()
@@ -46,7 +46,7 @@ pub fn watch(source: beacon.cameras.Source, recordings: beacon.recordings.Settin
             beacon.ffmpeg.Stopped { reason } => {
                 save(recordings, id, tracker.finish(), meter.finish())
                 if std.tasks.scope_cancelled() { return }
-                beacon.services.Logs.add("$id, motion: $reason")
+                vial.web.Logs.add("$id, motion: $reason")
             }
         }
         // Don't hurry a camera that is restarting.
@@ -57,11 +57,11 @@ pub fn watch(source: beacon.cameras.Source, recordings: beacon.recordings.Settin
 fn save(
     recordings: beacon.recordings.Settings, camera: str,
     motion: Option<beacon.motion.Motion>, activity: Option<beacon.motion.Activity>,
-) needs { std.sys.Fs, beacon.services.Logs } {
+) needs { std.sys.Fs, vial.web.Logs } {
     try {
         if motion is .Some(m) { beacon.recordings.add_motion(recordings, camera, m)? }
         if activity is .Some(a) { beacon.recordings.add_activity(recordings, camera, a)? }
     } catch {
-        e => beacon.services.Logs.add("$camera: can't save when there was motion: $e")
+        e => vial.web.Logs.add("$camera: can't save when there was motion: $e")
     }
 }

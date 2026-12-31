@@ -10,12 +10,12 @@ struct Index {
 
 /// The page with what was seen by all cameras.
 pub fn index(req: http.Request) -> http.Response
-    needs { beacon.services.Cameras, beacon.services.Recordings, beacon.inertia.Assets } {
+    needs { beacon.services.Cameras, beacon.services.Recordings, vial.web.Assets } {
     let cameras = beacon.services.Cameras.list()
     let days: Vec<str> = []
     for camera in cameras { days.append_cloned(beacon.services.Recordings.event_days(camera.id)) }
     days.sort()
     days.dedup()
     days.reverse()
-    beacon.inertia.render(req, "Events/Index", Index { cameras, days })
+    vial.web.inertia_render(req, "Events/Index", Index { cameras, days }, beacon.handlers.page_options())
 }

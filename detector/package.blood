@@ -1,13 +1,13 @@
 Package {
     name: "detector"
     version: "0.1.0"
-    toolchain: "0.0.19"
+    toolchain: "0.0.24"
     entry: "detector.main"
     ffi: Ffi {
         symbols: ["TfLite*", "BeaconCoral*"]
         common: Link { c_sources: ["tflite/coral.c"] }
         // `build-tflite.sh` puts the library in lib/. The program looks for it next to itself.
-        macos: Link { libs: ["tensorflowlite_c"], lib_dirs: ["lib"], ld_flags: ["-Wl,-rpath,@executable_path/lib"] }
-        linux: Link { libs: ["tensorflowlite_c"], lib_dirs: ["lib"], ld_flags: ["-Wl,-rpath,$$ORIGIN/lib"] }
+        macos: Link { libs: ["tensorflowlite_c"], lib_dirs: ["lib"], ld_flags: ["-Wl,-rpath,@loader_path/lib"] }
+        linux: Link { libs: ["tensorflowlite_c"], lib_dirs: ["lib"], ld_flags: ["-Wl,-rpath,/usr/local/lib"] }
     }
 }

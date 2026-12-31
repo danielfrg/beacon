@@ -3,10 +3,10 @@ namespace beacon.workers.recordings
 /// Deletes recordings that are over the limits, and finds out how much the others take, every minute. Runs
 /// until the app stops.
 pub fn clean(settings: beacon.recordings.Settings)
-    needs { beacon.services.Status, std.sys.Process, std.sys.Fs, std.sys.Clock, beacon.services.Logs, std.tasks.Tasks } {
+    needs { beacon.services.Status, std.sys.Process, std.sys.Fs, std.sys.Clock, vial.web.Logs, std.tasks.Tasks } {
     loop {
         beacon.recordings.clean(settings) catch {
-            e => beacon.services.Logs.add("can't delete old recordings: $e")
+            e => vial.web.Logs.add("can't delete old recordings: $e")
         }
         beacon.services.Status.set_storage(beacon.services.Storage {
             disk: beacon.system.disk(settings.dir), cameras: beacon.recordings.stored(settings) ?? [],

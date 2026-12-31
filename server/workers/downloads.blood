@@ -6,7 +6,7 @@ pub const AT_ONCE: u64 = 2
 /// Makes the videos clients download, one after the other, and wakes `server` to send them. Runs until
 /// the app stops.
 pub fn serve(server: http.ServerHandle)
-    needs { beacon.services.Downloads, beacon.services.Logs, std.sys.Process, std.tasks.Tasks } {
+    needs { beacon.services.Downloads, vial.web.Logs, std.sys.Process, std.tasks.Tasks } {
     loop {
         let .Some(job) = beacon.services.Downloads.take() else {
             std.tasks.sleep(std.time.millis(100)) catch { std.tasks.Cancelled {} => return }
@@ -27,7 +27,7 @@ pub fn serve(server: http.ServerHandle)
         } catch {
             beacon.ffmpeg.Stopped { reason } => {
                 is_whole = false
-                beacon.services.Logs.add("download: $reason")
+                vial.web.Logs.add("download: $reason")
             }
         }
         beacon.services.Downloads.end(job.id, is_whole)

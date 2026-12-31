@@ -23,10 +23,10 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates clang curl git libc6-dev lld \
     && rm -rf /var/lib/apt/lists/*
 RUN set -eu; \
-    version=0.0.19; \
+    version=0.0.24; \
     case "$TARGETARCH" in \
-        amd64) arch=x86_64; sum=1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8 ;; \
-        arm64) arch=arm64; sum=248d179c4d42c238a05ab8508b5de2c9ee32782290532274e8056393e46d1e90 ;; \
+        amd64) arch=x86_64; sum=e17a873659d8efbc8b772a50fdfda5d4caa34918f03d69b7bbc519028aceda94 ;; \
+        arm64) arch=arm64; sum=668b100fa33ad18a6ecd06977bf758c0c24eccdcdf2ea8f813d37d83c7f483d9 ;; \
     esac; \
     curl --fail --silent --show-error --location --output /tmp/blood.tar.gz \
         "https://github.com/anomalyco/blood/releases/download/v$version/blood-$version-linux-$arch.tar.gz"; \
@@ -76,10 +76,10 @@ RUN apt-get update \
     && install --directory --owner beacon /data
 COPY --from=ffmpeg /ffmpeg /usr/local/bin/
 COPY --from=coral /out/ /usr/local/lib/
+COPY --from=tflite /src/lib/ /usr/local/lib/
 RUN ldconfig
 COPY --from=web /src/dist/ /app/web/
 COPY --from=build /src/detector/detector /app/detector/
-COPY --from=tflite /src/lib/ /app/detector/lib/
 COPY --from=build /src/server/beacon /app/
 ENV BEACON_CONFIG=/config/beacon.toml \
     BEACON_DETECTOR=/app/detector/detector \

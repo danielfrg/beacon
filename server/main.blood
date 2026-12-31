@@ -1,7 +1,7 @@
 namespace beacon
 
 /// Starts the app. Everything it is made of is put together in `bootstrap/`.
-pub fn main() fails { std.sys.IoError, http.RouteConflict, beacon.settings.Invalid, beacon.inertia.NotBuilt } {
+pub fn main() fails { std.sys.IoError, http.RouteConflict, beacon.settings.Invalid, vial.web.NotBuilt } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let settings = beacon.settings.load()?
         let frontend = beacon.bootstrap.frontend(settings)?
@@ -11,8 +11,8 @@ pub fn main() fails { std.sys.IoError, http.RouteConflict, beacon.settings.Inval
             beacon.services.Cameras.Of(settings.cameras),
             beacon.services.Recordings.In(settings.recordings),
             beacon.services.Config.Of(settings.config, can_record, can_detect),
-            beacon.services.WebFiles.In(settings.web),
-            beacon.inertia.Assets.Of(frontend),
+            vial.web.WebFiles.In(settings.web),
+            vial.web.Assets.Of(frontend),
         } {
             beacon.bootstrap.run(settings)?
         }

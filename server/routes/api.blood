@@ -68,7 +68,7 @@ pub service Api {
 
     /// The last things Beacon said, oldest first.
     @http.get(path: "/logs")
-    fn logs() -> Vec<beacon.services.LogLine>
+    fn logs() -> Vec<vial.web.LogLine>
 
     /// A recording, as an MP4. Needs a `Range` header, and can send less than it asks for.
     @http.get(path: "/cameras/{id}/recordings/{file}")

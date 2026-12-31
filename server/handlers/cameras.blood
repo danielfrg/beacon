@@ -13,14 +13,14 @@ struct Show {
 }
 
 /// The page with every camera.
-pub fn index(req: http.Request) -> http.Response needs { beacon.services.Cameras, beacon.inertia.Assets } {
-    beacon.inertia.render(req, "Cameras/Index", Index { cameras: beacon.services.Cameras.list() })
+pub fn index(req: http.Request) -> http.Response needs { beacon.services.Cameras, vial.web.Assets } {
+    vial.web.inertia_render(req, "Cameras/Index", Index { cameras: beacon.services.Cameras.list() }, beacon.handlers.page_options())
 }
 
 /// The page of one camera, live or at a moment of its recordings: `?at=`, in milliseconds since 1970.
 pub fn show(req: http.Request, id: str) -> http.Response
-    needs { beacon.services.Cameras, beacon.inertia.Assets }
+    needs { beacon.services.Cameras, vial.web.Assets }
     fails { std.NotFound } {
     let props = Show { camera: beacon.services.Cameras.get(id)?, cameras: beacon.services.Cameras.list() }
-    beacon.inertia.render(req, "Cameras/Show", props)
+    vial.web.inertia_render(req, "Cameras/Show", props, beacon.handlers.page_options())
 }

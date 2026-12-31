@@ -16,7 +16,7 @@ struct CameraSettings { camera: beacon.cameras.Camera, switches: beacon.cameras.
 
 /// The page about Beacon itself.
 pub fn show(req: http.Request) -> http.Response
-    needs { beacon.services.Cameras, beacon.services.Switches, beacon.services.Config, beacon.inertia.Assets } {
+    needs { beacon.services.Cameras, beacon.services.Switches, beacon.services.Config, vial.web.Assets } {
     let props = Show {
         cameras: beacon.services.Cameras.list().map({ c =>
             CameraSettings { camera: c.clone(), switches: beacon.services.Switches.of(c.id) }
@@ -25,5 +25,5 @@ pub fn show(req: http.Request) -> http.Response
         can_record: beacon.services.Config.can_record(),
         can_detect: beacon.services.Config.can_detect(),
     }
-    beacon.inertia.render(req, "Settings/Index", props)
+    vial.web.inertia_render(req, "Settings/Index", props, beacon.handlers.page_options())
 }

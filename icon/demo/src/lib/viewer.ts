@@ -160,7 +160,7 @@ export function mountLighthouseViewer(
   controls.target.set(...CAMERA_PRESETS.hero.target);
   controls.enableDamping = true;
   controls.dampingFactor = 0.06;
-  controls.minDistance = 2.4;
+  controls.minDistance = 1.2;
   controls.maxDistance = 10.5;
   controls.autoRotate = config.autoOrbit;
   controls.autoRotateSpeed = 1.1;

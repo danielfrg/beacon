@@ -1,5 +1,5 @@
 export type FrameMode = "free" | "square" | "squircle";
-export type CameraPreset = "hero" | "front" | "low" | "top";
+export type CameraPreset = "hero" | "lantern" | "front" | "low" | "top";
 
 export interface StudioConfig {
   presetName: string;
@@ -126,6 +126,7 @@ export const PRESETS: Record<string, StudioConfig> = {
 
 export const CAMERA_PRESETS: Record<CameraPreset, { label: string; pos: [number, number, number]; target: [number, number, number] }> = {
   hero: { label: "Hero 3/4", pos: [0, 1.55, 5.1], target: [0, 0.24, 0] },
+  lantern: { label: "Lantern #1", pos: [0.06, 1.1, 1.92], target: [0.02, 0.91, 0] },
   front: { label: "Icon Front", pos: [0, 0.65, 5.05], target: [0, 0.26, 0] },
   low: { label: "Low Cliff", pos: [1.65, 0.28, 4.75], target: [0, 0.3, 0] },
   top: { label: "High 3/4", pos: [0, 3.1, 4.1], target: [0, 0.16, 0] },

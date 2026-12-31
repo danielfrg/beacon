@@ -16,7 +16,9 @@ Colors pull directly from **Blood** (`blood-lang.org`) and **Beacon** (`web/src/
 From the `beacon/` repository root:
 
 ```zsh
-./icon/render-loop.sh
+./icon/render-loop.sh    # Full coastal mountain lighthouse: .blend, hero.png, loop.mp4, beacon-lighthouse.glb
+./icon/render-icons.sh   # Option #1 Lantern Head Close-Up: Dark & Light 1024px iOS icons + favicons
+                         # Pass --install-ios to copy directly into ios/Beacon/Assets.xcassets/
 ```
 
 This builds the full scene from scratch, verifies the animated `.glb`, renders the 48-frame looping MP4, and shuts down the Baku daemon cleanly:

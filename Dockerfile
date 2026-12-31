@@ -17,7 +17,7 @@ RUN apt-get update \
 COPY detector/build-tflite.sh /src/
 RUN JOBS=$(nproc) /src/build-tflite.sh && rm -rf /root/.cache
 
-FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS build
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS source
 ARG TARGETARCH
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates clang curl git libc6-dev lld \
@@ -38,16 +38,19 @@ ENV PATH="/opt/blood:$PATH"
 WORKDIR /src
 COPY detector/ ./detector/
 COPY --from=tflite /src/lib/ ./detector/lib/
-RUN cd detector && blood build -o detector
 COPY server/package.blood server/package.lock ./server/
 RUN cd server && blood pkg fetch
 COPY server/ ./server/
+
+FROM source AS build
+RUN cd detector && blood build -o detector
 RUN cd server && blood build -o beacon
 
 FROM mwader/static-ffmpeg:8.0@sha256:415a41fa3167b890b9703d20bd0f00bf1e9dab8a4b6c27fef1445b2bf5f1ab4a AS ffmpeg
 
-# `docker build --target test .` runs the tests on Linux.
-FROM build AS test
+# `docker build --target test .` runs the tests on Linux. Not after `build`: Blood can't move a cache that is in
+# another layer.
+FROM source AS test
 COPY --from=ffmpeg /ffmpeg /usr/local/bin/
 RUN cd detector && blood test --engine vm && blood check
 RUN cd server && blood test && blood check

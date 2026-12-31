@@ -56,7 +56,7 @@ if (!validation.ok || validation.error_count > 0) {
 }
 
 const overlaps = await ba.scene.overlaps({
-  objects: ["MountainIsland", "BasePlinth", "GalleryDeck", "GalleryRail", "BeamCone", "LanternCore", "RoofCap"],
+  objects: ["MountainIsland", "BasePlinth", "GalleryDeck", "GalleryRail", "BeamCone", "RoofCap"],
   exact: true,
 });
 if (overlaps.overlap_count > 0) {

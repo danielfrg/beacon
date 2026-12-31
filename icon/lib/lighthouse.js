@@ -19,21 +19,21 @@ export const LIGHTHOUSE_SPECS = {
     { name: "TowerBand_4", z0: 0.66, z1: 0.8, rBottom: 0.178, rTop: 0.16, color: "white" },
   ],
   doorway: {
-    width: 0.088,
-    height: 0.116,
-    depth: 0.028,
-    centerZ: 0.1725,
-    wallRadiusAtCenter: 0.2407,
-    faceOffset: 0.008,
+    width: 0.094,
+    height: 0.122,
+    depth: 0.032,
+    centerZ: 0.158,
+    wallRadiusAtCenter: 0.2425,
+    faceOffset: 0.011,
     tiltDeg: 7.3265,
   },
-  doorGlow: {
-    width: 0.058,
-    height: 0.088,
-    depth: 0.012,
-    centerZ: 0.1725,
-    wallRadiusAtCenter: 0.2407,
-    faceOffset: 0.0095,
+  doorPanel: {
+    width: 0.072,
+    height: 0.106,
+    depth: 0.02,
+    centerZ: 0.152,
+    wallRadiusAtCenter: 0.2433,
+    faceOffset: 0.0125,
     tiltDeg: 7.3265,
   },
   gallery: { z0: 0.8, z1: 0.86, rBottom: 0.195, rTop: 0.255 },
@@ -42,10 +42,10 @@ export const LIGHTHOUSE_SPECS = {
     postPhaseDeg: 22.5,
     postRadius: 0.008,
     postZ0: 0.858,
-    postHeight: 0.057,
-    railZ: 0.915,
+    postHeight: 0.04,
+    railZ: 0.898,
     railRadius: 0.238,
-    railTubeRadius: 0.01,
+    railTubeRadius: 0.008,
   },
   lanternCore: { z0: 0.86, z1: 1.06, radius: 0.135 },
   mullions: {
@@ -59,17 +59,17 @@ export const LIGHTHOUSE_SPECS = {
   roof: { z0: 1.085, z1: 1.31, rBottom: 0.225, rTop: 0.022 },
   finial: { centerZ: 1.332, radius: 0.036 },
   beamRig: {
-    centerZ: 0.98,
-    pitchDeg: 0,
+    centerZ: 0.985,
+    pitchDeg: 1,
     spotRadialOffset: 0.27,
     spotPitchDeg: -67,
     spotSizeDeg: 26,
     spotBlend: 0.65,
     spotEnergy: 280,
-    coneNearOffset: 0.16,
+    coneNearOffset: 0.115,
     coneLength: 1.25,
-    coneNearRadius: 0.018,
-    coneFarRadius: 0.268,
+    coneNearRadius: 0.036,
+    coneFarRadius: 0.235,
   },
 };
 
@@ -205,7 +205,7 @@ export function buildLighthouse(D, C, bpy, materials, opts = {}) {
     );
   }
 
-  // 3. Framed doorway + recessed warm Beacon-gold glow panel tilted to match band-0 wall slope
+  // 3. Closed dark iron doorway + matte black inner door slab seated flush on top of BasePlinth (z = 0.10)
   parts.push(
     addTiltedDoorPanel(C, bpy, {
       name: "Doorway",
@@ -214,16 +214,14 @@ export function buildLighthouse(D, C, bpy, materials, opts = {}) {
       parent: root,
     })
   );
-  if (materials.doorGlow) {
-    parts.push(
-      addTiltedDoorPanel(C, bpy, {
-        name: "DoorGlow",
-        ...S.doorGlow,
-        material: materials.doorGlow,
-        parent: root,
-      })
-    );
-  }
+  parts.push(
+    addTiltedDoorPanel(C, bpy, {
+      name: "DoorPanel",
+      ...S.doorPanel,
+      material: materials.doorPanel ?? ironMat,
+      parent: root,
+    })
+  );
 
   // 4. Outward-flared dark iron gallery deck
   parts.push(

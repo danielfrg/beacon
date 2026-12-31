@@ -116,13 +116,12 @@ export function createMaterials(D) {
     coatRoughness: 0.14,
   });
 
-  // Subtle warm Beacon-gold glow inside the lighthouse doorway threshold
-  const doorGlow = makePrincipled(D, "BeaconDoorGlow", {
-    color: PALETTE.gold,
-    roughness: 0.2,
-    metallic: 0.0,
-    emission: PALETTE.gold,
-    emissionStrength: 2.2,
+  // Matte near-black closed door panel nested inside the dark iron doorframe
+  const doorPanel = makePrincipled(D, "BeaconDoorPanel", {
+    color: "#0C0E13",
+    roughness: 0.58,
+    metallic: 0.18,
+    specular: 0.35,
   });
 
   // Glowing Beacon-gold lantern driven by keyed scene custom property `lantern_pulse`
@@ -232,7 +231,7 @@ export function createMaterials(D) {
     crimson,
     white,
     lantern,
-    doorGlow,
+    doorPanel,
     beam,
     // Backward-compatible aliases for squircle.js if still imported standalone
     tile: rock,

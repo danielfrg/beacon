@@ -16,8 +16,23 @@ test("GalleryDeck flares outward (rTop > rBottom) and carries an 8-post handrail
   assert.ok(railing.railRadius + railing.railTubeRadius < gallery.rTop, "handrail must sit inside gallery deck lip");
 });
 
-test("BeamCone clears GalleryRail top without intersecting", () => {
-  const { beamRig, railing } = LIGHTHOUSE_SPECS;
+test("Doorway is a closed dark door seated flush on BasePlinth with no open yellow DoorGlow", () => {
+  const { doorway, plinth } = LIGHTHOUSE_SPECS;
+  const doorBottomZ = doorway.centerZ - (doorway.height / 2) * Math.cos((doorway.tiltDeg * Math.PI) / 180);
+  assert.ok(
+    doorBottomZ <= plinth.z1 + 0.002,
+    `Doorway bottom (${doorBottomZ.toFixed(4)}) floats above BasePlinth top (${plinth.z1})`
+  );
+  assert.equal(LIGHTHOUSE_SPECS.doorGlow, undefined, "door should be closed dark iron without open yellow DoorGlow");
+});
+
+test("BeamCone starts inside LanternCore (zero bulb gap) and clears GalleryRail and RoofCollar", () => {
+  const { beamRig, railing, lanternCore, roofCollar } = LIGHTHOUSE_SPECS;
+  assert.ok(
+    beamRig.coneNearOffset < lanternCore.radius,
+    `BeamCone near offset (${beamRig.coneNearOffset}) leaves a gap outside LanternCore (${lanternCore.radius})`
+  );
+
   const pitchRad = (beamRig.pitchDeg * Math.PI) / 180;
   const railOuterR = railing.railRadius + railing.railTubeRadius;
   const railTopZ = railing.railZ + railing.railTubeRadius;
@@ -30,6 +45,14 @@ test("BeamCone clears GalleryRail top without intersecting", () => {
   assert.ok(
     lowestZ > railTopZ + 0.015,
     `BeamCone underside (${lowestZ.toFixed(4)}) does not clear GalleryRail top (${railTopZ.toFixed(4)}) by >= 15 mm`
+  );
+
+  const dCollar = roofCollar.rBottom / Math.cos(pitchRad);
+  const tCollar = Math.max(0, (dCollar - beamRig.coneNearOffset) / beamRig.coneLength);
+  const collarTopZ = beamRig.centerZ + dCollar * Math.sin(pitchRad) + (beamRig.coneNearRadius + tCollar * (beamRig.coneFarRadius - beamRig.coneNearRadius)) * Math.cos(pitchRad);
+  assert.ok(
+    collarTopZ < roofCollar.z0 - 0.01,
+    `BeamCone top (${collarTopZ.toFixed(4)}) clips RoofCollar bottom (${roofCollar.z0})`
   );
 });
 

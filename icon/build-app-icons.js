@@ -1,6 +1,6 @@
 /**
  * Render Beacon's single Option #1 ("Lantern Head Close-Up") 1024x1024 icon
- * on the signature midnight-blue (#131A29) background using Baku (Blender 5.3 EEVEE).
+ * on the unified Twilight Steel (#253656 -> #131D30) background using Baku (Blender 5.3 EEVEE).
  *
  * Run via: ./icon/render-icons.sh
  */
@@ -59,7 +59,7 @@ sc.view_settings.exposure = 0.1;
 const mats = createMaterials(D);
 buildLighthouse(D, C, bpy, mats, { totalFrames: 48 });
 
-// Midnight-blue (#131A29) backdrop separated from ambient via LightPath
+// Twilight Steel (#253656 -> #131D30) backdrop separated from ambient via LightPath
 const world = D.worlds.new("IconWorld");
 world.use_nodes = true;
 {
@@ -70,12 +70,41 @@ world.use_nodes = true;
   const lp = nt.nodes.new("ShaderNodeLightPath");
 
   const bgAmb = nt.nodes.new("ShaderNodeBackground");
-  bgAmb.inputs.get("Color").default_value = hexToLinearRGBA("#131a29");
-  bgAmb.inputs.get("Strength").default_value = 0.45;
+  bgAmb.inputs.get("Color").default_value = hexToLinearRGBA("#1d2c47");
+  bgAmb.inputs.get("Strength").default_value = 0.55;
+
+  // Smooth top-left (#253656) to bottom-right (#131D30) Twilight Steel gradient in camera space
+  const tc = nt.nodes.new("ShaderNodeTexCoord");
+  const sep = nt.nodes.new("ShaderNodeSeparateXYZ");
+  const invY = nt.nodes.new("ShaderNodeMath");
+  invY.operation = "SUBTRACT";
+  invY.inputs[0].default_value = 1.0;
+  const mulX = nt.nodes.new("ShaderNodeMath");
+  mulX.operation = "MULTIPLY";
+  mulX.inputs[1].default_value = 0.34;
+  const mulY = nt.nodes.new("ShaderNodeMath");
+  mulY.operation = "MULTIPLY";
+  mulY.inputs[1].default_value = 0.66;
+  const addFac = nt.nodes.new("ShaderNodeMath");
+  addFac.operation = "ADD";
+  addFac.use_clamp = true;
+
+  const colMix = nt.nodes.new("ShaderNodeMix");
+  colMix.data_type = "RGBA";
+  colMix.inputs.get("A").default_value = hexToLinearRGBA("#253656");
+  colMix.inputs.get("B").default_value = hexToLinearRGBA("#131d30");
+
+  nt.links.new(tc.outputs.get("Window"), sep.inputs.get("Vector"));
+  nt.links.new(sep.outputs.get("X"), mulX.inputs[0]);
+  nt.links.new(sep.outputs.get("Y"), invY.inputs[1]);
+  nt.links.new(invY.outputs.get("Value"), mulY.inputs[0]);
+  nt.links.new(mulX.outputs.get("Value"), addFac.inputs[0]);
+  nt.links.new(mulY.outputs.get("Value"), addFac.inputs[1]);
+  nt.links.new(addFac.outputs.get("Value"), colMix.inputs.get("Factor"));
 
   const bgCam = nt.nodes.new("ShaderNodeBackground");
-  bgCam.inputs.get("Color").default_value = hexToLinearRGBA("#131a29");
-  bgCam.inputs.get("Strength").default_value = 1.8;
+  bgCam.inputs.get("Strength").default_value = 1.35;
+  nt.links.new(colMix.outputs.get("Result"), bgCam.inputs.get("Color"));
 
   nt.links.new(lp.outputs.get("Is Camera Ray"), mix.inputs.get("Fac"));
   nt.links.new(bgAmb.outputs.get("Background"), mix.inputs[1]);

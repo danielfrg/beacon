@@ -52,6 +52,9 @@ pub layer ApiHandlers: beacon.routes.Api
     fn move_camera(id: str, by: beacon.onvif.Move) -> beacon.handlers.api.moves.Moving fails { std.NotFound } {
         beacon.handlers.api.moves.create(id, by)?
     }
+    fn drive_camera(id: str, by: beacon.onvif.Move) -> beacon.handlers.api.moves.Moving fails { std.NotFound } {
+        beacon.handlers.api.moves.update(id, by)?
+    }
     fn status() -> beacon.handlers.api.system.Status { beacon.handlers.api.system.status() }
     fn logs() -> Vec<vial.web.LogLine> { vial.web.Logs.list() }
     fn recording(id: str, file: str, req: http.Request) -> http.Response fails { std.NotFound } {

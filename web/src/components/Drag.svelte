@@ -1,8 +1,8 @@
 <script lang="ts">
-  // Turns the camera with directional buttons, arrow keys, or (when toggled on) by dragging or clicking the picture.
-  // A camera takes seconds to turn, so the picture stays where it was moved until the video is there too.
+  // Turns the camera with continuous directional buttons / arrow keys, or (when toggled on) by dragging or
+  // clicking the picture.
   import type { Snippet } from "svelte";
-  import { moveCamera } from "../lib/move";
+  import { driveCamera, moveCamera } from "../lib/move";
   import type { Camera } from "../lib/types";
   import Icon, { type IconName } from "./Icon.svelte";
 
@@ -10,24 +10,25 @@
 
   /** Pixels a click can move before it becomes a drag. */
   const CLICK = 5;
-  /** How far a button press or arrow key turns, in parts of the picture. */
-  const STEP = 0.25;
-  /** Delay before holding a directional button starts repeating, and how often it repeats. */
-  const HOLD_DELAY = 350;
-  const HOLD_EVERY = 450;
+  /** Continuous pan/tilt speed (0..1). */
+  const SPEED = 0.35;
+  /** Refresh interval while holding a direction so the server watchdog knows we're still holding. */
+  const HEARTBEAT = 2000;
+  /** Pulse length for keyboard Enter/Space activation of a directional button. */
+  const PULSE = 120;
 
   const DIRECTIONS: readonly { icon: IconName; label: string; right: number; down: number }[] = [
-    { icon: "left", label: "Turn left", right: -STEP, down: 0 },
-    { icon: "up", label: "Turn up", right: 0, down: -STEP },
-    { icon: "down", label: "Turn down", right: 0, down: STEP },
-    { icon: "right", label: "Turn right", right: STEP, down: 0 },
+    { icon: "left", label: "Turn left", right: -SPEED, down: 0 },
+    { icon: "up", label: "Turn up", right: 0, down: -SPEED },
+    { icon: "down", label: "Turn down", right: 0, down: SPEED },
+    { icon: "right", label: "Turn right", right: SPEED, down: 0 },
   ];
 
   const KEYS: Record<string, [number, number]> = {
-    ArrowLeft: [-STEP, 0],
-    ArrowRight: [STEP, 0],
-    ArrowUp: [0, -STEP],
-    ArrowDown: [0, STEP],
+    ArrowLeft: [-SPEED, 0],
+    ArrowRight: [SPEED, 0],
+    ArrowUp: [0, -SPEED],
+    ArrowDown: [0, SPEED],
   };
 
   const TYPING = "input, textarea, select, [contenteditable], [role=dialog], [role=listbox]";
@@ -35,25 +36,33 @@
   let stage: HTMLElement;
   /** Whether dragging or clicking the video turns the camera. */
   let dragOn = $state(false);
-  /** How far the picture is from its place, in parts of it. */
+  /** How far the picture is from its place, in parts of it (during drag/click relative moves). */
   let shift = $state({ x: 0, y: 0 });
   let grab = $state<{ id: number; x: number; y: number; from: { x: number; y: number }; isDrag: boolean }>();
-  /** How many moves aren't done. */
+  /** How many relative moves aren't done. */
   let moves = $state(0);
+  /** Whether a directional button or arrow key is currently driving the camera. */
+  let driving = $state(false);
   let problem = $state("");
 
-  let holdDelay: ReturnType<typeof setTimeout> | undefined;
-  let holdInterval: ReturnType<typeof setInterval> | undefined;
+  let drivePromise: Promise<void> | undefined;
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let pulseTimer: ReturnType<typeof setTimeout> | undefined;
+  let activeKey: string | undefined;
 
-  const status = $derived(moves > 0 ? "Turning…" : problem || (dragOn ? "Drag or click to turn" : ""));
+  const status = $derived(
+    moves > 0 || driving ? "Turning…" : problem || (dragOn ? "Drag or click to turn" : ""),
+  );
 
   $effect(() => {
-    window.addEventListener("keydown", key, { capture: true });
-    window.addEventListener("blur", stopHold);
+    window.addEventListener("keydown", keyDown, { capture: true });
+    window.addEventListener("keyup", keyUp, { capture: true });
+    window.addEventListener("blur", stopDrive);
     return () => {
-      window.removeEventListener("keydown", key, { capture: true });
-      window.removeEventListener("blur", stopHold);
-      stopHold();
+      window.removeEventListener("keydown", keyDown, { capture: true });
+      window.removeEventListener("keyup", keyUp, { capture: true });
+      window.removeEventListener("blur", stopDrive);
+      stopDrive();
     };
   });
 
@@ -86,36 +95,66 @@
     grab = undefined;
   }
 
-  function key(event: KeyboardEvent) {
+  function keyDown(event: KeyboardEvent) {
     const by = KEYS[event.key];
     if (!by || event.metaKey || event.ctrlKey || event.altKey) return;
     const target = event.target instanceof Element ? event.target : undefined;
     if (target?.closest(TYPING) || document.querySelector("[role=dialog]")) return;
     event.preventDefault();
-    turn(...by);
+    if (event.repeat) return;
+    activeKey = event.key;
+    startDrive(...by);
+  }
+
+  function keyUp(event: KeyboardEvent) {
+    if (event.key === activeKey) stopDrive();
   }
 
   function press(right: number, down: number, event: PointerEvent) {
     if (event.button !== 0 || !event.isPrimary) return;
     event.stopPropagation();
-    stopHold();
-    turn(right, down);
-    holdDelay = setTimeout(() => {
-      holdInterval = setInterval(() => turn(right, down), HOLD_EVERY);
-    }, HOLD_DELAY);
+    startDrive(right, down);
   }
 
-  function stopHold() {
-    clearTimeout(holdDelay);
-    clearInterval(holdInterval);
-    holdDelay = undefined;
-    holdInterval = undefined;
+  function startDrive(right: number, down: number) {
+    clearTimeout(pulseTimer);
+    pulseTimer = undefined;
+    clearInterval(heartbeat);
+    problem = "";
+    driving = true;
+    const cam = camera;
+    drivePromise = driveCamera(cam, right, down).catch(() => {
+      if (driving) problem = "The camera couldn't be moved.";
+    });
+    heartbeat = setInterval(() => {
+      void driveCamera(cam, right, down).catch(() => {});
+    }, HEARTBEAT);
+  }
+
+  function stopDrive() {
+    clearTimeout(pulseTimer);
+    pulseTimer = undefined;
+    clearInterval(heartbeat);
+    heartbeat = undefined;
+    activeKey = undefined;
+    if (!driving) return;
+    driving = false;
+    const cam = camera;
+    const pending = drivePromise;
+    drivePromise = undefined;
+    // Wait for the start request to reach the server so quick taps always pair start -> stop.
+    void (pending ?? Promise.resolve()).finally(() => {
+      void driveCamera(cam, 0, 0).catch(() => {});
+    });
   }
 
   function activate(right: number, down: number, event: MouseEvent) {
     event.stopPropagation();
-    // Pointer presses already ran on pointerdown; handle keyboard Enter/Space here.
-    if (event.detail === 0) turn(right, down);
+    // Pointer presses already ran on pointerdown; handle keyboard Enter/Space with a short pulse.
+    if (event.detail === 0) {
+      startDrive(right, down);
+      pulseTimer = setTimeout(stopDrive, PULSE);
+    }
   }
 
   function toggleDrag(event: MouseEvent) {
@@ -157,7 +196,7 @@
 <section
   bind:this={stage}
   class={{ interactive: dragOn, grabbed: grab?.isDrag }}
-  aria-label="Camera controls. Use the buttons, arrow keys, or drag mode to turn the camera."
+  aria-label="Camera controls. Hold the buttons or arrow keys, or enable drag mode, to turn the camera."
   onpointerdown={down}
   onpointermove={drag}
   onpointerup={up}
@@ -176,10 +215,10 @@
         aria-label={dir.label}
         title={dir.label}
         onpointerdown={(event) => press(dir.right, dir.down, event)}
-        onpointerup={stopHold}
-        onpointercancel={stopHold}
-        onpointerleave={stopHold}
-        onblur={stopHold}
+        onpointerup={stopDrive}
+        onpointercancel={stopDrive}
+        onpointerleave={stopDrive}
+        onblur={stopDrive}
         onclick={(event) => activate(dir.right, dir.down, event)}
       >
         <Icon name={dir.icon} />

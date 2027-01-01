@@ -59,6 +59,29 @@ pub fn move_by(controls: Controls, connection: Connection, by: Move)
     if !answer.contains("RelativeMoveResponse") { fail Refused { reason: "it didn't understand" } }
 }
 
+/// Starts turning continuously at a speed in thousandths (-1000..1000) until `stop_move` is called.
+pub fn start_move(controls: Controls, connection: Connection, by: Move)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Random }
+    fails { Refused } {
+    let x = decimal(std.num.clamp(by.right, -1000, 1000) * 100)
+    // Up is more for the camera.
+    let y = decimal(0 - std.num.clamp(by.down, -1000, 1000) * 100)
+    let answer = order(controls, connection.clock, connection.path, """
+<ContinuousMove xmlns="http://www.onvif.org/ver20/ptz/wsdl"><ProfileToken>${connection.profile}</ProfileToken><Velocity><PanTilt xmlns="http://www.onvif.org/ver10/schema" x="$x" y="$y"/></Velocity></ContinuousMove>
+""")?
+    if !answer.contains("ContinuousMoveResponse") { fail Refused { reason: "it didn't understand" } }
+}
+
+/// Stops any ongoing pan, tilt or zoom movement.
+pub fn stop_move(controls: Controls, connection: Connection)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Random }
+    fails { Refused } {
+    let answer = order(controls, connection.clock, connection.path, """
+<Stop xmlns="http://www.onvif.org/ver20/ptz/wsdl"><ProfileToken>${connection.profile}</ProfileToken><PanTilt>true</PanTilt><Zoom>true</Zoom></Stop>
+""")?
+    if !answer.contains("StopResponse") { fail Refused { reason: "it didn't understand" } }
+}
+
 /// The most a camera moves at once: from the middle of the picture to its edge, as it thinks.
 pub fn first_step(controls: Controls, by: Move) -> Move {
     let (most_right, most_down) = (50_000 / controls.across, 50_000 / controls.down)

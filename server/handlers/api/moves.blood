@@ -18,3 +18,11 @@ pub fn create(id: str, by: beacon.onvif.Move) -> Moving
     if by.right != 0 || by.down != 0 { beacon.services.Moves.ask(id, by) }
     show(id)?
 }
+
+pub fn update(id: str, by: beacon.onvif.Move) -> Moving
+    needs { beacon.services.Cameras, beacon.services.Moves, std.sys.Clock }
+    fails { std.NotFound } {
+    if !beacon.services.Cameras.get(id)?.can_move { fail std.NotFound {} }
+    beacon.services.Moves.drive(id, by, std.sys.Clock.wall().ns / 1_000_000)
+    show(id)?
+}

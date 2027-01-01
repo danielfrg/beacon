@@ -62,6 +62,11 @@ pub service Api {
     @http.body(by)
     fn move_camera(id: str, by: beacon.onvif.Move) -> beacon.handlers.api.moves.Moving fails { std.NotFound }
 
+    /// Turns a camera continuously at a speed in thousandths (`-1000..1000`), or stops when both are 0.
+    @http.put(path: "/cameras/{id}/move")
+    @http.body(by)
+    fn drive_camera(id: str, by: beacon.onvif.Move) -> beacon.handlers.api.moves.Moving fails { std.NotFound }
+
     /// How Beacon is doing, and what it uses.
     @http.get(path: "/status")
     fn status() -> beacon.handlers.api.system.Status

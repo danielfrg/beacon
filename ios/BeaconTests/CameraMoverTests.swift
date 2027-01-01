@@ -63,16 +63,30 @@ final class CameraMoverTests: XCTestCase {
     }
 
     func testDragStaysOffUntilToggledOn() async throws {
-        StubURLProtocol.handler = { _ in (200, Data(#"{"is_moving":false}"#.utf8)) }
+        var sentMoves: [(String, Move)] = []
+        StubURLProtocol.handler = { request in
+            if let body = StubURLProtocol.lastBody, let move = try? JSONDecoder().decode(Move.self, from: body) {
+                sentMoves.append((request.httpMethod ?? "", move))
+            }
+            return (200, Data(#"{"is_moving":true}"#.utf8))
+        }
         let mover = mover()
         mover.toggle()
         XCTAssertFalse(mover.isDragOn)
         mover.grab()
         mover.drag(by: CGPoint(x: 0.5, y: 0))
         XCTAssertEqual(mover.shift, .zero)
-        // Directional button steps still work with drag mode off.
-        await mover.turn(right: CameraMover.step, down: 0)
-        XCTAssertEqual(try sent(), Move(right: 250, down: 0))
+        // Continuous drive works with drag mode off and sends PUT start then PUT stop.
+        mover.startDrive(right: CameraMover.driveSpeed, down: 0)
+        XCTAssertTrue(mover.isDriving)
+        XCTAssertFalse(mover.isTurning)
+        mover.stopDrive()
+        XCTAssertFalse(mover.isDriving)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(sentMoves.first?.0, "PUT")
+        XCTAssertEqual(sentMoves.first?.1, Move(right: 350, down: 0))
+        XCTAssertEqual(sentMoves.last?.0, "PUT")
+        XCTAssertEqual(sentMoves.last?.1, Move(right: 0, down: 0))
     }
 
     func testStoppingPutsThePictureBack() {

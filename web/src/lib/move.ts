@@ -19,6 +19,17 @@ export async function moveCamera(camera: Camera, right: number, down: number) {
   await sleep(PLAYER_LAG);
 }
 
+/** Starts turning continuously at a speed (-1..1), or stops when both are 0. */
+export async function driveCamera(camera: Camera, right: number, down: number) {
+  const url = `/api/cameras/${encodeURIComponent(camera.id)}/move`;
+  const by = { right: Math.round(right * 1000), down: Math.round(down * 1000) };
+  await ask(url, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(by),
+  });
+}
+
 async function ask(url: string, init?: RequestInit): Promise<{ is_moving: boolean }> {
   const response = await fetch(url, init);
   if (!response.ok) throw new Error(String(response.status));

@@ -9,26 +9,40 @@ pub fn serve(source: beacon.cameras.Source)
     let id = source.camera.id.clone()
     let connection: Option<beacon.onvif.Connection> = .None
     loop {
-        let .Some(left) = beacon.services.Moves.take(id) else {
-            std.tasks.sleep(std.time.millis(50)) catch { std.tasks.Cancelled {} => return }
+        let now = std.sys.Clock.wall().ns / 1_000_000
+        let .Some(order) = beacon.services.Moves.take_order(id, now) else {
+            std.tasks.sleep(std.time.millis(20)) catch { std.tasks.Cancelled {} => return }
             continue
         }
         try {
-            while left.right != 0 || left.down != 0 {
-                if connection is .None { connection = .Some(beacon.onvif.connect(controls)?) }
-                let step = beacon.onvif.first_step(controls, left)
-                if connection is .Some(c) { beacon.onvif.move_by(controls, c, step)? }
-                left = beacon.onvif.Move { right: left.right - step.right, down: left.down - step.down }
-                std.tasks.sleep(time_for(step)) catch { std.tasks.Cancelled {} => return }
+            if connection is .None { connection = .Some(beacon.onvif.connect(controls)?) }
+            match order {
+                .Relative(left) => {
+                    let rem = left
+                    while rem.right != 0 || rem.down != 0 {
+                        let step = beacon.onvif.first_step(controls, rem)
+                        if connection is .Some(c) { beacon.onvif.move_by(controls, c, step)? }
+                        rem = beacon.onvif.Move { right: rem.right - step.right, down: rem.down - step.down }
+                        std.tasks.sleep(time_for(step)) catch { std.tasks.Cancelled {} => return }
+                    }
+                    beacon.services.Moves.end(id, std.sys.Clock.wall().ns / 1_000_000)
+                }
+                .Continuous(by) => {
+                    if connection is .Some(c) { beacon.onvif.start_move(controls, c, by)? }
+                }
+                .Stop => {
+                    if connection is .Some(c) { beacon.onvif.stop_move(controls, c)? }
+                    beacon.services.Moves.end(id, std.sys.Clock.wall().ns / 1_000_000)
+                }
             }
         } catch {
             beacon.onvif.Refused { reason } => {
                 // It can have restarted, with another time. The next move finds out.
                 connection = .None
                 vial.web.Logs.warn("$id didn't move: $reason")
+                beacon.services.Moves.clear_drive(id, std.sys.Clock.wall().ns / 1_000_000)
             }
         }
-        beacon.services.Moves.end(id, std.sys.Clock.wall().ns / 1_000_000)
     }
 }
 

@@ -320,7 +320,7 @@ private struct CameraContent: View {
 
     private var moveStatus: String? {
         if let problem = model.mover.problem { return problem }
-        if model.mover.isTurning { return "Turning…" }
+        if model.mover.isTurning || model.mover.isDriving { return "Turning…" }
         if model.mover.isDragOn { return "Drag or tap to turn" }
         return nil
     }
@@ -731,16 +731,24 @@ private struct MovePad: View {
     var body: some View {
         HStack(spacing: 4) {
             DirectionButton(symbol: "chevron.left", label: "Turn left", size: buttonSize) {
-                step(right: -CameraMover.step, down: 0)
+                start(right: -CameraMover.driveSpeed, down: 0)
+            } onStop: {
+                mover.stopDrive()
             }
             DirectionButton(symbol: "chevron.up", label: "Turn up", size: buttonSize) {
-                step(right: 0, down: -CameraMover.step)
+                start(right: 0, down: -CameraMover.driveSpeed)
+            } onStop: {
+                mover.stopDrive()
             }
             DirectionButton(symbol: "chevron.down", label: "Turn down", size: buttonSize) {
-                step(right: 0, down: CameraMover.step)
+                start(right: 0, down: CameraMover.driveSpeed)
+            } onStop: {
+                mover.stopDrive()
             }
             DirectionButton(symbol: "chevron.right", label: "Turn right", size: buttonSize) {
-                step(right: CameraMover.step, down: 0)
+                start(right: CameraMover.driveSpeed, down: 0)
+            } onStop: {
+                mover.stopDrive()
             }
 
             Rectangle()
@@ -768,9 +776,9 @@ private struct MovePad: View {
         .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.5), trigger: feedbackCount)
     }
 
-    private func step(right: CGFloat, down: CGFloat) {
+    private func start(right: CGFloat, down: CGFloat) {
         feedbackCount += 1
-        Task { await mover.turn(right: right, down: down) }
+        mover.startDrive(right: right, down: down)
     }
 }
 
@@ -778,10 +786,10 @@ private struct DirectionButton: View {
     let symbol: String
     let label: String
     let size: CGFloat
-    let step: () -> Void
+    let onStart: () -> Void
+    let onStop: () -> Void
 
     @State private var isPressed = false
-    @State private var holdTask: Task<Void, Never>?
 
     var body: some View {
         Image(systemName: symbol)
@@ -797,32 +805,31 @@ private struct DirectionButton: View {
                     .onChanged { value in
                         let inside = value.location.x >= -8 && value.location.x <= size + 8
                             && value.location.y >= -8 && value.location.y <= size + 8
-                        if !isPressed, inside, holdTask == nil {
+                        if !isPressed, inside {
                             isPressed = true
-                            step()
-                            holdTask = Task {
-                                try? await Task.sleep(for: .milliseconds(350))
-                                while !Task.isCancelled {
-                                    step()
-                                    try? await Task.sleep(for: .milliseconds(450))
-                                }
-                            }
+                            onStart()
                         } else if !inside, isPressed {
-                            stopHold()
+                            stop()
                         }
                     }
-                    .onEnded { _ in stopHold() }
+                    .onEnded { _ in stop() }
             )
-            .onDisappear { stopHold() }
+            .onDisappear { stop() }
             .accessibilityElement()
             .accessibilityLabel(label)
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction { step() }
+            .accessibilityAction {
+                onStart()
+                Task {
+                    try? await Task.sleep(for: .milliseconds(120))
+                    onStop()
+                }
+            }
     }
 
-    private func stopHold() {
+    private func stop() {
+        guard isPressed else { return }
         isPressed = false
-        holdTask?.cancel()
-        holdTask = nil
+        onStop()
     }
 }

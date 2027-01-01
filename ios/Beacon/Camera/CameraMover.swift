@@ -2,17 +2,19 @@ import CoreGraphics
 import Foundation
 import Observation
 
-/// Turns the camera with directional buttons, or by dragging/tapping its picture. A camera takes seconds
-/// to turn, so the picture stays where it was moved until the video is there too.
+/// Turns the camera with continuous directional buttons, or by dragging/tapping its picture. Relative moves
+/// hold the picture where it was dragged until the video catches up; continuous moves keep live video flowing.
 @MainActor
 @Observable
 final class CameraMover {
-    /// How far a directional button turns, in parts of the picture.
-    static let step: CGFloat = 0.25
+    /// Continuous pan/tilt speed (0..1) for directional buttons.
+    static let driveSpeed: CGFloat = 0.35
     /// How far the player is behind what has arrived, in seconds.
     static let playerLag = 0.8
     /// Seconds to wait for the camera at most.
     private static let patience = 20.0
+    /// Refresh interval while holding a directional button, in seconds.
+    private static let heartbeat = 2.0
 
     /// Whether the camera controls are shown.
     private(set) var isOn = false
@@ -20,7 +22,10 @@ final class CameraMover {
     private(set) var isDragOn = false
     /// How far the picture is from its place, in parts of it.
     private(set) var shift = CGPoint.zero
+    /// True while a relative drag/tap move is in flight (freezes live video during shift).
     private(set) var isTurning = false { didSet { if isTurning != oldValue { onTurning(isTurning) } } }
+    /// True while a directional button is driving the camera continuously.
+    private(set) var isDriving = false
     private(set) var problem: String?
     /// Whether the picture follows a finger.
     var isDragged: Bool { grabbedAt != nil }
@@ -33,6 +38,8 @@ final class CameraMover {
     @ObservationIgnored private var grabbedAt: CGPoint?
     /// Only the last move says when all are done.
     @ObservationIgnored private var last = 0
+    @ObservationIgnored private var driveTask: Task<Void, Never>?
+    @ObservationIgnored private var heartbeatTask: Task<Void, Never>?
 
     init(camera: Camera, api: BeaconAPI,
          pause: @escaping (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) }) {
@@ -49,13 +56,49 @@ final class CameraMover {
         if !isDragOn { cancelDrag() }
     }
 
-    /// The camera still goes where it was sent.
+    /// Stops any continuous movement and hides the controls.
     func stop() {
+        stopDrive()
         isOn = false
         isDragOn = false
         problem = nil
         last += 1
         finish()
+    }
+
+    func startDrive(right: CGFloat, down: CGFloat) {
+        guard isOn else { return }
+        problem = nil
+        isDriving = true
+        heartbeatTask?.cancel()
+        driveTask = Task { [api, camera] in
+            do {
+                _ = try await api.drive(camera, right: right, down: down)
+            } catch {
+                if self.isDriving { self.problem = "The camera couldn't be moved." }
+            }
+        }
+        heartbeatTask = Task { [api, camera, pause] in
+            while !Task.isCancelled {
+                await pause(Self.heartbeat)
+                if !Task.isCancelled, self.isDriving {
+                    _ = try? await api.drive(camera, right: right, down: down)
+                }
+            }
+        }
+    }
+
+    func stopDrive() {
+        heartbeatTask?.cancel()
+        heartbeatTask = nil
+        guard isDriving else { return }
+        isDriving = false
+        let pending = driveTask
+        driveTask = nil
+        Task { [api, camera] in
+            await pending?.value
+            _ = try? await api.drive(camera, right: 0, down: 0)
+        }
     }
 
     func grab() {

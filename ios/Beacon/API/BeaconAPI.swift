@@ -71,6 +71,13 @@ struct BeaconAPI {
         return answer.isMoving
     }
 
+    /// Starts turning continuously at a speed (-1..1), or stops when both are 0.
+    func drive(_ camera: Camera, right: Double, down: Double) async throws -> Bool {
+        let move = Move(right: Int((right * 1000).rounded()), down: Int((down * 1000).rounded()))
+        let answer: Moving = try await send("PUT", move, to: ["cameras", camera.id, "move"])
+        return answer.isMoving
+    }
+
     /// Until its live video shows that it is there.
     func isMoving(_ camera: Camera) async throws -> Bool {
         let answer: Moving = try await get(["cameras", camera.id, "move"])

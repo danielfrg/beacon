@@ -1,34 +1,59 @@
 namespace beacon.services
 
+/// What the move worker should tell a camera next.
+@derive(Copy, Eq, Show)
+pub enum Order {
+    Relative(beacon.onvif.Move),
+    Continuous(beacon.onvif.Move),
+    Stop,
+}
+
 /// Moves of the cameras that clients asked for. A worker for each camera does them
 /// (`beacon.workers.moves`), one after the other.
 pub shareable service Moves {
-    /// Adds to what the camera still has to move.
+    /// Adds to what the camera still has to move (relative, in thousandths of the picture).
     fn ask(camera: str, by: beacon.onvif.Move)
+    /// Starts turning continuously at a speed (-1000..1000), or stops when both are 0.
+    fn drive(camera: str, by: beacon.onvif.Move, now: i64)
     /// Whether its video still shows it turning, or will. Times are milliseconds since 1970.
     fn is_moving(camera: str, now: i64) -> bool
 
-    /// For the workers: all that was asked for since the last time. The camera counts as moving until
-    /// `end`.
+    /// For the workers and tests: all relative moves asked for since the last time.
     fn take(camera: str) -> Option<beacon.onvif.Move>
+    /// For the workers: the next order to send to the camera, including watchdog stops.
+    fn take_order(camera: str, now: i64) -> Option<Order>
+    /// Marks a move or stop finished; the video catches up after `VIDEO_DELAY`.
     fn end(camera: str, now: i64)
+    /// Clears active continuous state after an ONVIF error so it doesn't keep retrying Stop.
+    fn clear_drive(camera: str, now: i64)
 }
 
 /// How long after the camera stopped its video does, in milliseconds. Cameras take a while to send it.
 const VIDEO_DELAY: i64 = 2800
+/// How long continuous movement keeps going without a refresh or stop, in milliseconds.
+const DRIVE_TIMEOUT: i64 = 5000
 const FOREVER: i64 = 9_000_000_000_000_000_000
 /// The most that can wait, in thousandths of the picture: more than all the way round.
 const MAX_WAITING_MOVE: i64 = 10_000
 
+@derive(Copy, Eq)
+struct DriveState {
+    pending_start: Option<beacon.onvif.Move>,
+    pending_stop: bool,
+    active: Option<beacon.onvif.Move>,
+    deadline: i64,
+}
+
 struct AllMoves {
     waiting: Map<str, beacon.onvif.Move>,
+    driving: Map<str, DriveState>,
     /// Until when each camera moves, as its video shows it.
     until: Map<str, i64>,
 }
 
 pub layer Moves.InMemory: Moves {
     let all: std.sync.Shared<std.sync.Mutex<AllMoves>> =
-        std.sync.Shared.new_mutex<AllMoves>(AllMoves { waiting: Map.new(), until: Map.new() })
+        std.sync.Shared.new_mutex<AllMoves>(AllMoves { waiting: Map.new(), driving: Map.new(), until: Map.new() })
 
     fn ask(camera: str, by: beacon.onvif.Move) {
         std.sync.Shared.with_mutex(all, { mut a =>
@@ -38,9 +63,51 @@ pub layer Moves.InMemory: Moves {
             })
         })
     }
-    fn is_moving(camera: str, now: i64) -> bool {
-        std.sync.Shared.with_mutex(all, { mut a => a.waiting.contains(camera) || (a.until.lookup(camera) ?? 0) > now })
+
+    fn drive(camera: str, by: beacon.onvif.Move, now: i64) {
+        let clamped = beacon.onvif.Move {
+            right: std.num.clamp(by.right, -1000, 1000),
+            down: std.num.clamp(by.down, -1000, 1000),
+        }
+        std.sync.Shared.with_mutex(all, { mut a =>
+            let _ = a.waiting.remove(camera)
+            let state = a.driving.lookup(camera) ?? DriveState {
+                pending_start: .None, pending_stop: false, active: .None, deadline: 0,
+            }
+            if clamped.right == 0 && clamped.down == 0 {
+                if state.active is .Some(_) || state.pending_start is .Some(_) {
+                    a.driving.insert(camera.clone(), DriveState {
+                        pending_start: state.pending_start,
+                        pending_stop: true,
+                        active: state.active,
+                        deadline: 0,
+                    })
+                }
+            } else {
+                // Heartbeat at the same active velocity only refreshes the safety deadline.
+                let needs_start = state.active != .Some(clamped) || state.pending_start is .Some(_) || state.pending_stop
+                let next_start: Option<beacon.onvif.Move> = if needs_start { .Some(clamped) } else { .None }
+                a.driving.insert(camera.clone(), DriveState {
+                    pending_start: next_start,
+                    pending_stop: false,
+                    active: state.active,
+                    deadline: now + DRIVE_TIMEOUT,
+                })
+                a.until.insert(camera.clone(), FOREVER)
+            }
+        })
     }
+
+    fn is_moving(camera: str, now: i64) -> bool {
+        std.sync.Shared.with_mutex(all, { mut a => {
+            let driving = match a.driving.lookup(camera) {
+                .Some(s) => s.pending_start is .Some(_) || s.pending_stop || s.active is .Some(_),
+                .None => false,
+            }
+            a.waiting.contains(camera) || driving || (a.until.lookup(camera) ?? 0) > now
+        } })
+    }
+
     fn take(camera: str) -> Option<beacon.onvif.Move> {
         std.sync.Shared.with_mutex(all, { mut a => {
             let next = a.waiting.lookup(camera)
@@ -51,8 +118,44 @@ pub layer Moves.InMemory: Moves {
             next
         } })
     }
+
+    fn take_order(camera: str, now: i64) -> Option<Order> {
+        std.sync.Shared.with_mutex(all, { mut a => {
+            if a.driving.lookup(camera) is .Some(s) {
+                if s.pending_start is .Some(by) {
+                    a.driving.insert(camera.clone(), DriveState {
+                        pending_start: .None,
+                        pending_stop: s.pending_stop,
+                        active: .Some(by),
+                        deadline: s.deadline,
+                    })
+                    a.until.insert(camera.clone(), FOREVER)
+                    return .Some(.Continuous(by))
+                }
+                if s.pending_stop || (s.active is .Some(_) && now >= s.deadline) {
+                    let _ = a.driving.remove(camera)
+                    a.until.insert(camera.clone(), FOREVER)
+                    return .Some(.Stop)
+                }
+            }
+            if a.waiting.lookup(camera) is .Some(by) {
+                let _ = a.waiting.remove(camera)
+                a.until.insert(camera.clone(), FOREVER)
+                return .Some(.Relative(by))
+            }
+            .None
+        } })
+    }
+
     fn end(camera: str, now: i64) {
         std.sync.Shared.with_mutex(all, { mut a => a.until.insert(camera.clone(), now + VIDEO_DELAY) })
+    }
+
+    fn clear_drive(camera: str, now: i64) {
+        std.sync.Shared.with_mutex(all, { mut a =>
+            let _ = a.driving.remove(camera)
+            a.until.insert(camera.clone(), now + VIDEO_DELAY)
+        })
     }
 }
 

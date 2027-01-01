@@ -23,6 +23,7 @@ final class CameraMoverTests: XCTestCase {
         var turning: [(Bool, CGPoint)] = []
         mover.onTurning = { [unowned mover] in turning.append(($0, mover.shift)) }
         mover.toggle()
+        mover.toggleDrag()
         mover.grab()
         mover.drag(by: CGPoint(x: 0.25, y: -0.5))
         XCTAssertEqual(mover.shift, CGPoint(x: 0.25, y: -0.5))
@@ -61,14 +62,29 @@ final class CameraMoverTests: XCTestCase {
         XCTAssertEqual(mover.shift, .zero)
     }
 
+    func testDragStaysOffUntilToggledOn() async throws {
+        StubURLProtocol.handler = { _ in (200, Data(#"{"is_moving":false}"#.utf8)) }
+        let mover = mover()
+        mover.toggle()
+        XCTAssertFalse(mover.isDragOn)
+        mover.grab()
+        mover.drag(by: CGPoint(x: 0.5, y: 0))
+        XCTAssertEqual(mover.shift, .zero)
+        // Directional button steps still work with drag mode off.
+        await mover.turn(right: CameraMover.step, down: 0)
+        XCTAssertEqual(try sent(), Move(right: 250, down: 0))
+    }
+
     func testStoppingPutsThePictureBack() {
         let mover = mover()
         mover.toggle()
+        mover.toggleDrag()
         mover.grab()
         mover.drag(by: CGPoint(x: 3, y: 0))
         XCTAssertEqual(mover.shift.x, 1)
         mover.stop()
         XCTAssertEqual(mover.shift, .zero)
         XCTAssertFalse(mover.isDragged)
+        XCTAssertFalse(mover.isDragOn)
     }
 }

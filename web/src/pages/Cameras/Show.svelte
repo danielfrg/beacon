@@ -349,7 +349,7 @@
     {#if camera.can_move}
       <Button
         icon="move"
-        label={isMoving ? "Stop turning the camera" : "Turn the camera by dragging"}
+        label={isMoving ? "Hide camera controls" : "Turn the camera"}
         pressed={isMoving}
         disabled={!isLive}
         onclick={() => (isMoving = !isMoving)}

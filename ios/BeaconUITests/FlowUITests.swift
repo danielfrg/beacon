@@ -129,6 +129,8 @@ final class FlowUITests: XCTestCase {
         // The other controls hide by then.
         sleep(5)
         app.buttons["Move the camera"].tap()
+        XCTAssertTrue(app.buttons["Turn left"].waitForExistence(timeout: 3))
+        app.buttons["Drag or tap to turn"].tap()
         let video = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Video'")).firstMatch
         let (left, right) = (CGVector(dx: 0.35, dy: 0.5), CGVector(dx: 0.65, dy: 0.5))
         for (step, from, to) in [("there", left, right), ("back", right, left)] {

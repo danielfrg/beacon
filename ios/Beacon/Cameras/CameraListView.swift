@@ -143,7 +143,7 @@ struct CameraListView: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button { settingsOf = camera } label: { Label("Camera settings", systemImage: "slider.horizontal.3") }
+            Button { settingsOf = camera } label: { Label("Camera settings", systemImage: "gearshape") }
         }
         .overlay(alignment: .bottomTrailing) {
             if let event = events.last(of: camera) {

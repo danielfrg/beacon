@@ -16,7 +16,7 @@ struct VideoStage: UIViewRepresentable {
         view.onTap = onTap
         view.mover = model.mover
         view.videoSize = model.live.size
-        view.turns(model.mover.isOn)
+        view.turns(model.mover.isOn && model.mover.isDragOn)
         view.shift(model.mover.shift, isAnimated: model.mover.isTurning && !model.mover.isDragged)
         view.poster.image = poster
         view.still.image = model.live.still
@@ -169,7 +169,7 @@ struct VideoStage: UIViewRepresentable {
         }
 
         @objc private func tapped(_ gesture: UITapGestureRecognizer) {
-            guard let mover, mover.isOn else { return onTap() }
+            guard let mover, mover.isOn, mover.isDragOn else { return onTap() }
             let point = gesture.location(in: content)
             guard video.contains(point) else { return }
             let (right, down) = ((point.x - video.midX) / video.width, (point.y - video.midY) / video.height)

@@ -236,6 +236,13 @@ private struct CameraContent: View {
                 .padding(8)
             }
         }
+        .overlay(alignment: .bottom) {
+            if !fillsScreen, model.mover.isOn, model.mode == .live {
+                MovePad(mover: model.mover, buttonSize: isLarge ? 40 : 34)
+                    .padding(.bottom, 8)
+                    .transition(.opacity)
+            }
+        }
     }
 
     /// The moment and the way back, and the rest after a tap.
@@ -259,7 +266,16 @@ private struct CameraContent: View {
                 }
                 .accessibilityLabel("Leave full screen")
             }
-            .overlay(alignment: .bottom) { if showsOverlay { floatingTransport.transition(.opacity) } }
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 10) {
+                    if model.mover.isOn, model.mode == .live {
+                        MovePad(mover: model.mover, buttonSize: 40).transition(.opacity)
+                    }
+                    if showsOverlay {
+                        floatingTransport.transition(.opacity)
+                    }
+                }
+            }
             .padding(20)
     }
 
@@ -292,14 +308,21 @@ private struct CameraContent: View {
 
     /// What to do, or what the camera does.
     @ViewBuilder private var moving: some View {
-        if model.mover.isOn {
-            Text(model.mover.problem ?? (model.mover.isTurning ? "Turning…" : "Drag or tap to turn"))
+        if model.mover.isOn, let text = moveStatus {
+            Text(text)
                 .font(.caption.weight(.semibold)).foregroundStyle(.white)
                 .padding(.horizontal, 11).padding(.vertical, 6)
                 .background(.ultraThinMaterial, in: Capsule())
                 .environment(\.colorScheme, .dark)
                 .allowsHitTesting(false)
         }
+    }
+
+    private var moveStatus: String? {
+        if let problem = model.mover.problem { return problem }
+        if model.mover.isTurning { return "Turning…" }
+        if model.mover.isDragOn { return "Drag or tap to turn" }
+        return nil
     }
 
     private var isWaiting: Bool {
@@ -391,9 +414,15 @@ private struct CameraContent: View {
 
                 Spacer(minLength: 0)
 
-                if showsOverlay {
-                    floatingTransport
-                        .transition(.opacity)
+                VStack(spacing: 10) {
+                    if model.mover.isOn, model.mode == .live {
+                        MovePad(mover: model.mover, buttonSize: 40)
+                            .transition(.opacity)
+                    }
+                    if showsOverlay {
+                        floatingTransport
+                            .transition(.opacity)
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -545,7 +574,7 @@ private struct CameraContent: View {
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button { showsSettings = true } label: { Label("Camera settings", systemImage: "slider.horizontal.3") }
+            Button { showsSettings = true } label: { Label("Camera settings", systemImage: "gearshape") }
         }
     }
 
@@ -689,5 +718,111 @@ private struct Notice: ViewModifier {
             .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .padding()
             .allowsHitTesting(false)
+    }
+}
+
+/// Floating pan/tilt buttons (left, up, down, right) plus a toggle for drag/tap-to-move on the video.
+private struct MovePad: View {
+    let mover: CameraMover
+    let buttonSize: CGFloat
+
+    @State private var feedbackCount = 0
+
+    var body: some View {
+        HStack(spacing: 4) {
+            DirectionButton(symbol: "chevron.left", label: "Turn left", size: buttonSize) {
+                step(right: -CameraMover.step, down: 0)
+            }
+            DirectionButton(symbol: "chevron.up", label: "Turn up", size: buttonSize) {
+                step(right: 0, down: -CameraMover.step)
+            }
+            DirectionButton(symbol: "chevron.down", label: "Turn down", size: buttonSize) {
+                step(right: 0, down: CameraMover.step)
+            }
+            DirectionButton(symbol: "chevron.right", label: "Turn right", size: buttonSize) {
+                step(right: CameraMover.step, down: 0)
+            }
+
+            Rectangle()
+                .fill(.white.opacity(0.2))
+                .frame(width: 1, height: buttonSize * 0.55)
+                .padding(.horizontal, 2)
+
+            Button { withAnimation { mover.toggleDrag() } } label: {
+                Image(systemName: "viewfinder")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(mover.isDragOn ? Color.onBeacon : .white)
+                    .frame(width: buttonSize, height: buttonSize)
+                    .background(
+                        mover.isDragOn ? Color.beacon : Color.white.opacity(0.12),
+                        in: Circle()
+                    )
+            }
+            .accessibilityLabel(mover.isDragOn ? "Disable drag or tap to turn" : "Drag or tap to turn")
+            .accessibilityAddTraits(mover.isDragOn ? .isSelected : [])
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 5)
+        .background(.ultraThinMaterial, in: Capsule())
+        .environment(\.colorScheme, .dark)
+        .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.5), trigger: feedbackCount)
+    }
+
+    private func step(right: CGFloat, down: CGFloat) {
+        feedbackCount += 1
+        Task { await mover.turn(right: right, down: down) }
+    }
+}
+
+private struct DirectionButton: View {
+    let symbol: String
+    let label: String
+    let size: CGFloat
+    let step: () -> Void
+
+    @State private var isPressed = false
+    @State private var holdTask: Task<Void, Never>?
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(isPressed ? Color.white.opacity(0.26) : Color.white.opacity(0.12), in: Circle())
+            .scaleEffect(isPressed ? 0.92 : 1)
+            .animation(.easeOut(duration: 0.1), value: isPressed)
+            .contentShape(Circle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let inside = value.location.x >= -8 && value.location.x <= size + 8
+                            && value.location.y >= -8 && value.location.y <= size + 8
+                        if !isPressed, inside, holdTask == nil {
+                            isPressed = true
+                            step()
+                            holdTask = Task {
+                                try? await Task.sleep(for: .milliseconds(350))
+                                while !Task.isCancelled {
+                                    step()
+                                    try? await Task.sleep(for: .milliseconds(450))
+                                }
+                            }
+                        } else if !inside, isPressed {
+                            stopHold()
+                        }
+                    }
+                    .onEnded { _ in stopHold() }
+            )
+            .onDisappear { stopHold() }
+            .accessibilityElement()
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { step() }
+    }
+
+    private func stopHold() {
+        isPressed = false
+        holdTask?.cancel()
+        holdTask = nil
     }
 }

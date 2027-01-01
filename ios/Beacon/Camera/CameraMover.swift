@@ -2,18 +2,22 @@ import CoreGraphics
 import Foundation
 import Observation
 
-/// Turns the camera by dragging its picture, or by tapping what should be in the middle. A camera takes seconds
-/// to turn, so the picture stays where it was dragged until the video is there too.
+/// Turns the camera with directional buttons, or by dragging/tapping its picture. A camera takes seconds
+/// to turn, so the picture stays where it was moved until the video is there too.
 @MainActor
 @Observable
 final class CameraMover {
+    /// How far a directional button turns, in parts of the picture.
+    static let step: CGFloat = 0.25
     /// How far the player is behind what has arrived, in seconds.
     static let playerLag = 0.8
     /// Seconds to wait for the camera at most.
     private static let patience = 20.0
 
-    /// Whether dragging the video turns the camera.
+    /// Whether the camera controls are shown.
     private(set) var isOn = false
+    /// Whether dragging or tapping the video turns the camera.
+    private(set) var isDragOn = false
     /// How far the picture is from its place, in parts of it.
     private(set) var shift = CGPoint.zero
     private(set) var isTurning = false { didSet { if isTurning != oldValue { onTurning(isTurning) } } }
@@ -39,16 +43,23 @@ final class CameraMover {
 
     func toggle() { if isOn { stop() } else { isOn = camera.canMove } }
 
+    func toggleDrag() {
+        guard isOn else { return }
+        isDragOn.toggle()
+        if !isDragOn { cancelDrag() }
+    }
+
     /// The camera still goes where it was sent.
     func stop() {
         isOn = false
+        isDragOn = false
         problem = nil
         last += 1
         finish()
     }
 
     func grab() {
-        guard isOn else { return }
+        guard isOn, isDragOn else { return }
         grabbedAt = shift
     }
 
